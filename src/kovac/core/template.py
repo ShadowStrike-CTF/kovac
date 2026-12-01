@@ -165,7 +165,8 @@ class TemplateSource:
         unknown = sorted(set(self.members) - set(REQUIRED_FILES) - {GUIDE})
         if unknown:
             raise error("template_output", reason=f"the template has files kovac does not render: {', '.join(unknown)}")
-        # K-2: the internal-only marker check goes here once the marker is known.
+        # Not built yet. The internal-only marker check applies here once the
+        # marker is known.
         if validate.INTERNAL_MARKER is not None:
             for name, data in self.members.items():
                 if validate.INTERNAL_MARKER.encode("utf-8") in data:

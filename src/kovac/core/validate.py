@@ -16,8 +16,8 @@ from dataclasses import dataclass
 
 from kovac.core.errors import ExitCode, error
 
-# K-2: the internal-only marker string is not known yet. While it is None the
-# marker checks (template files and recorded sentences) are not applied.
+# Not built yet. The internal-only marker string is not known. While it is None
+# the marker checks (template files and recorded sentences) are not applied.
 INTERNAL_MARKER: str | None = None
 
 TEMPLATE_TOKENS = ("PACKAGENAME", "DISPLAYNAME", "REPONAME", "ONELINER", "YEAR")
@@ -161,8 +161,8 @@ def sentence(raw: str, tier_number: int, suffix: str) -> ValidationResult:
         return _bad("The sentence must be 3–200 characters.")
     if any(ch in '"\\' or unicodedata.category(ch) == "Cc" for ch in value):
         return _bad("The sentence cannot contain quotes, backslashes or control characters.")
-    # K-2: the internal-only marker check (and its message) is added once the
-    # marker's value is known. Nothing is checked while INTERNAL_MARKER is None.
+    # Not built yet. The internal-only marker check (and its message) is added
+    # once the marker's value is known. Nothing is checked while it is None.
     if not value.endswith(suffix):
         return _bad(f'A Tier {tier_number} sentence ends with "{suffix}". Check the published text.')
     return ValidationResult(value)

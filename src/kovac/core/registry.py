@@ -63,7 +63,7 @@ def _record_from(raw: Any, path: Path, schema: int) -> StubRecord:
     if not isinstance(pending, list):
         raise error("registry_corrupt", path=path, reason=f'pending of "{slug}" is not a list')
     # A schema 1 entry keeps its family label; its stub_type is dropped. Fields
-    # it never had stay None until the entry is migrated (K-2).
+    # it never had stay None until the entry is migrated. Not built yet.
     return StubRecord(**values, pending=list(pending), history=_history_from(raw.get("history") or [], path, slug))
 
 
@@ -125,7 +125,8 @@ class Registry:
                 if name not in NULLABLE and getattr(record, name) is None
             ]
             if missing:
-                # K-2: schema 1 entries are migrated (asked once) before any write.
+                # Not built yet. Schema 1 entries are to be migrated (asked once)
+                # before any write.
                 raise error(
                     "registry_write",
                     path=self.path,
