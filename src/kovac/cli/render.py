@@ -1,0 +1,136 @@
+# © 2026 Strategos Pty Ltd. All rights reserved.
+# Aut Viam Inveniam Aut Faciam
+"""Terminal output: error, warning and result lines, and the list table."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, TextIO
+
+from kovac.core.errors import KovacError
+from kovac.core.models import GitHubState, GitHubStatus, PyPIState, PyPIStatus, StubRecord
+from kovac.core.pypi import AVAILABLE_CAVEAT
+
+RED = "\033[31m"
+YELLOW = "\033[33m"
+RESET = "\033[0m"
+
+LIST_COLUMNS = ("SLUG", "DISPLAY", "TIER", "ORIGIN", "OWNER", "TEXT", "VERSION", "UPDATED", "GITHUB")
+
+
+def colour_enabled(stream: TextIO, no_color: bool, env: Mapping[str, str]) -> bool:
+    if no_color or "NO_COLOR" in env:
+        return False
+    isatty = getattr(stream, "isatty", None)
+    return bool(isatty and isatty())
+
+
+class Terminal:
+    def __init__(self, out: TextIO, err: TextIO, colour: bool) -> None:
+        self.out = out
+        self.err = err
+        self.colour = colour
+
+    def _paint(self, text: str, code: str) -> str:
+        return f"{code}{text}{RESET}" if self.colour else text
+
+    def line(self, text: str = "") -> None:
+        self.out.write(text + "\n")
+
+    def note(self, text: str) -> None:
+        self.err.write(text + "\n")
+
+    def warning(self, message: str) -> None:
+        self.err.write(f"{self._paint('kovac: warning:', YELLOW)} {message}\n")
+
+    def error(self, exc: KovacError) -> None:
+        self.err.write(f"{self._paint('kovac: error:', RED)} {exc.message}\n")
+        if exc.hint:
+            hint_lines = exc.hint.split("\n")
+            self.err.write(f"  hint: {hint_lines[0]}\n")
+            for extra in hint_lines[1:]:
+                self.err.write(extra + "\n")
+
+
+# --- check ------------------------------------------------------------------------
+
+INDENT = " " * 8
+
+
+def _owners_text(status: PyPIStatus) -> str:
+    if not status.owners:
+        return "unknown"
+    text = ", ".join(f"{owner.name} ({owner.role})" for owner in status.owners)
+    if status.owners_from_metadata:
+        text += " (package metadata, not PyPI account)"
+    return text
+
+
+def pypi_lines(status: PyPIStatus) -> list[str]:
+    if status.state == PyPIState.AVAILABLE_UNCONFIRMED:
+        return ["PyPI:   available — not found on PyPI", INDENT + AVAILABLE_CAVEAT]
+    if status.state == PyPIState.UNKNOWN:
+        return [f"PyPI:   unknown — {status.reason or 'no answer'}"]
+    upload = status.last_upload[:10] if status.last_upload else "unknown"
+    lines = [
+        f"PyPI:   taken — owners: {_owners_text(status)}; "
+        f"latest {status.latest_version or 'unknown'}, last upload {upload}"
+    ]
+    if status.organization:
+        lines.append(f"{INDENT}Organisation: {status.organization}")
+    return lines
+
+
+def github_line(status: GitHubStatus, org: str, repo: str) -> str:
+    name = f"{org}/{repo}"
+    if status.state == GitHubState.NOT_CHECKED:
+        return "GitHub: not checked (GITHUB_TOKEN not set)"
+    if status.state == GitHubState.ABSENT:
+        return f"GitHub: {name} — name free"
+    if status.state == GitHubState.EXISTS_EMPTY:
+        return f"GitHub: {name} — exists but is empty"
+    if status.state == GitHubState.EXISTS:
+        detail = status.reason or status.url or "exists"
+        return f"GitHub: {name} — exists ({detail})"
+    return f"GitHub: unknown — {status.reason or 'no answer'}"
+
+
+def check_json(slug: str, pypi: PyPIStatus, github: GitHubStatus) -> dict[str, Any]:
+    return {
+        "slug": slug,
+        "pypi": {
+            "state": str(pypi.state),
+            "owners": [{"name": o.name, "role": o.role} for o in pypi.owners],
+            "organization": pypi.organization,
+            "latest_version": pypi.latest_version,
+            "last_upload": pypi.last_upload,
+        },
+        "github": {"state": str(github.state), "url": github.url},
+    }
+
+
+# --- list ---------------------------------------------------------------------------
+
+def _cell(value: Any) -> str:
+    return "?" if value is None else str(value)
+
+
+def list_rows(records: list[StubRecord]) -> list[tuple[str, ...]]:
+    rows = []
+    for r in records:
+        github = f"{r.github_org}/{r.repo}" if r.github_org and r.repo else "?"
+        rows.append(
+            (
+                r.slug, _cell(r.display_name), _cell(r.tier), _cell(r.origin), _cell(r.owner),
+                _cell(r.public_text), _cell(r.version), (r.updated_at or "?")[:10], github,
+            )
+        )
+    return rows
+
+
+def table(rows: list[tuple[str, ...]]) -> list[str]:
+    widths = [max(len(c[i]) for c in [LIST_COLUMNS, *rows]) for i in range(len(LIST_COLUMNS))]
+    return [
+        "  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip()
+        for row in [LIST_COLUMNS, *rows]
+    ]

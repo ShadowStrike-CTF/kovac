@@ -24,6 +24,9 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 
+[project.scripts]
+kovac = "kovac.cli.main:main"
+
 [project.urls]
 "Source" = "https://github.com/ShadowStrike-CTF/kovac"
 

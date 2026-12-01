@@ -67,7 +67,7 @@ def _record_from(raw: Any, path: Path, schema: int) -> StubRecord:
     return StubRecord(**values, pending=list(pending), history=_history_from(raw.get("history") or [], path, slug))
 
 
-def _record_to(record: StubRecord) -> dict[str, Any]:
+def record_to_dict(record: StubRecord) -> dict[str, Any]:
     data = dataclasses.asdict(record)
     return {name: data[name] for name in RECORD_FIELDS}
 
@@ -118,7 +118,7 @@ class Registry:
         self._write(records, record)
 
     def _write(self, records: list[StubRecord], changed: StubRecord) -> None:
-        entry_json = json.dumps(_record_to(changed), indent=2, ensure_ascii=False)
+        entry_json = json.dumps(record_to_dict(changed), indent=2, ensure_ascii=False)
         for record in records:
             missing = [
                 name for name in RECORD_FIELDS
@@ -135,7 +135,7 @@ class Registry:
                 )
         payload = {
             "schema_version": SCHEMA_VERSION,
-            "tools": [_record_to(r) for r in sorted(records, key=lambda r: r.slug)],
+            "tools": [record_to_dict(r) for r in sorted(records, key=lambda r: r.slug)],
         }
         text = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
         tmp = self.path.with_name(self.path.name + ".tmp")
