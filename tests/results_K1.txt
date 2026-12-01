@@ -1,0 +1,51 @@
+kovac test results
+==================
+
+[python 3.11.18]
+run at (UTC): 2026-12-01T06:10:09+00:00
+python 3.11.18 · pytest 9.2.0 · Linux x86_64
+live: KOVAC_LIVE not set (live checks skipped)
+bundled zip sha256: not present
+brand_rules.toml sha256: not present
+pytest exit status: 0
+totals: 157 passed
+by file:
+  tests/test_config.py: 11 passed
+  tests/test_core_purity.py: 1 passed
+  tests/test_errors.py: 53 passed
+  tests/test_package.py: 2 passed
+  tests/test_validate.py: 90 passed
+
+[python 3.12.3]
+run at (UTC): 2026-12-01T06:10:09+00:00
+python 3.12.3 · pytest 9.2.0 · Linux x86_64
+live: KOVAC_LIVE not set (live checks skipped)
+bundled zip sha256: not present
+brand_rules.toml sha256: not present
+pytest exit status: 0
+totals: 157 passed
+by file:
+  tests/test_config.py: 11 passed
+  tests/test_core_purity.py: 1 passed
+  tests/test_errors.py: 53 passed
+  tests/test_package.py: 2 passed
+  tests/test_validate.py: 90 passed
+
+[python 3.13.18]
+run at (UTC): 2026-12-01T06:10:09+00:00
+python 3.13.18 · pytest 9.2.0 · Linux x86_64
+live: KOVAC_LIVE not set (live checks skipped)
+bundled zip sha256: not present
+brand_rules.toml sha256: not present
+pytest exit status: 0
+totals: 157 passed
+by file:
+  tests/test_config.py: 11 passed
+  tests/test_core_purity.py: 1 passed
+  tests/test_errors.py: 53 passed
+  tests/test_package.py: 2 passed
+  tests/test_validate.py: 90 passed
+
+---
+© 2026 Strategos Pty Ltd. All rights reserved.
+Aut Viam Inveniam Aut Faciam
