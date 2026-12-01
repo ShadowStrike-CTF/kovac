@@ -112,7 +112,7 @@ def display(raw: str) -> ValidationResult:
 def tier(raw: str) -> ValidationResult:
     value = raw.strip()
     if value == "5":
-        return _bad("Tier 5 (Community, MIT) does not use this template.")
+        return _bad("Tier 5 (Community) does not use this template.")
     if value not in ("1", "2", "3", "4"):
         return _bad("Choose 1–4.")
     return ValidationResult(value)

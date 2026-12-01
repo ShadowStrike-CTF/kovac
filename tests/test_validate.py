@@ -90,7 +90,7 @@ def test_display_token_check_is_whole_word_and_case_sensitive():
 
 def test_tier():
     assert v.tier("3").value == "3"
-    assert v.tier("5").error == "Tier 5 (Community, MIT) does not use this template."
+    assert v.tier("5").error == "Tier 5 (Community) does not use this template."
     assert v.tier("0").error == "Choose 1–4."
     assert v.tier("two").error == "Choose 1–4."
 
