@@ -2,51 +2,54 @@ kovac test results
 ==================
 
 [python 3.11.18]
-run at (UTC): 2026-12-01T06:14:18+00:00
+run at (UTC): 2026-12-01T06:35:01+00:00
 python 3.11.18 · pytest 9.2.0 · Linux x86_64
 live: KOVAC_LIVE not set (live checks skipped)
-bundled zip sha256: not present
+bundled zip sha256: 372f5e379015a03b127ed1d4d6775c4c28fa95413e6584223d967cfc03707448
 brand_rules.toml sha256: ef850db0e0186b7e7d3e31dcb1ee1491ac25844b9e96974a7706b10d703494f2
 pytest exit status: 0
-totals: 221 passed
+totals: 262 passed
 by file:
   tests/test_config.py: 11 passed
   tests/test_core_purity.py: 1 passed
   tests/test_errors.py: 54 passed
   tests/test_package.py: 2 passed
   tests/test_rules.py: 63 passed
+  tests/test_template.py: 41 passed
   tests/test_validate.py: 90 passed
 
 [python 3.12.3]
-run at (UTC): 2026-12-01T06:14:19+00:00
+run at (UTC): 2026-12-01T06:35:02+00:00
 python 3.12.3 · pytest 9.2.0 · Linux x86_64
 live: KOVAC_LIVE not set (live checks skipped)
-bundled zip sha256: not present
+bundled zip sha256: 372f5e379015a03b127ed1d4d6775c4c28fa95413e6584223d967cfc03707448
 brand_rules.toml sha256: ef850db0e0186b7e7d3e31dcb1ee1491ac25844b9e96974a7706b10d703494f2
 pytest exit status: 0
-totals: 221 passed
+totals: 262 passed
 by file:
   tests/test_config.py: 11 passed
   tests/test_core_purity.py: 1 passed
   tests/test_errors.py: 54 passed
   tests/test_package.py: 2 passed
   tests/test_rules.py: 63 passed
+  tests/test_template.py: 41 passed
   tests/test_validate.py: 90 passed
 
 [python 3.13.18]
-run at (UTC): 2026-12-01T06:14:19+00:00
+run at (UTC): 2026-12-01T06:35:03+00:00
 python 3.13.18 · pytest 9.2.0 · Linux x86_64
 live: KOVAC_LIVE not set (live checks skipped)
-bundled zip sha256: not present
+bundled zip sha256: 372f5e379015a03b127ed1d4d6775c4c28fa95413e6584223d967cfc03707448
 brand_rules.toml sha256: ef850db0e0186b7e7d3e31dcb1ee1491ac25844b9e96974a7706b10d703494f2
 pytest exit status: 0
-totals: 221 passed
+totals: 262 passed
 by file:
   tests/test_config.py: 11 passed
   tests/test_core_purity.py: 1 passed
   tests/test_errors.py: 54 passed
   tests/test_package.py: 2 passed
   tests/test_rules.py: 63 passed
+  tests/test_template.py: 41 passed
   tests/test_validate.py: 90 passed
 
 ---
