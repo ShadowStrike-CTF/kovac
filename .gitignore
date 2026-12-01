@@ -14,3 +14,11 @@ docs/
 TEMPLATE_GUIDE.md
 # Local-only instruction files
 CLAUDE.local.md
+# Internal working documents — never committed
+*_SPEC_*.md
+*Design_Doc*.md
+*DesignDoc*.md
+*WIP_*
+Digger_*.md
+docs/
+scratch/

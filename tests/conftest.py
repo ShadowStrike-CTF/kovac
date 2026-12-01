@@ -1,0 +1,115 @@
+# © 2026 Strategos Pty Ltd. All rights reserved.
+# Aut Viam Inveniam Aut Faciam
+"""Test setup, and the results file written at the end of every run.
+
+``tests/results_K1.txt`` holds one section per Python version. A run replaces
+only its own section, so one file shows the whole interpreter matrix.
+"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import os
+import platform
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+RESULTS = Path(__file__).resolve().parent / "results_K1.txt"
+ZIP = SRC / "kovac" / "templates" / "stub_template_v1_0_15.zip"
+RULES = SRC / "kovac" / "rules" / "brand_rules.toml"
+TITLE = "kovac test results"
+FOOTER = [
+    "© 2026 Strategos Pty Ltd. All rights reserved.",
+    "Aut Viam Inveniam Aut Faciam",
+]
+SECTION_PREFIX = "[python "
+
+
+@pytest.fixture
+def kovac_env(tmp_path: Path) -> dict[str, str]:
+    """An environment with KOVAC_HOME in a fresh temp folder and nothing else set."""
+    return {"KOVAC_HOME": str(tmp_path / "kovac_home")}
+
+
+def _sha256(path: Path) -> str:
+    if not path.is_file():
+        return "not present"
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _rel(nodeid: str) -> str:
+    return nodeid.split("::", 1)[0].replace("\\", "/")
+
+
+def _section(stats: dict, exitstatus: int) -> list[str]:
+    by_file: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    totals: dict[str, int] = defaultdict(int)
+    for outcome in ("passed", "failed", "skipped", "error", "xfailed", "xpassed"):
+        for report in stats.get(outcome, []):
+            nodeid = getattr(report, "nodeid", "")
+            if outcome != "error" and getattr(report, "when", "call") not in ("call", "setup"):
+                continue
+            by_file[_rel(nodeid) or "(collection)"][outcome] += 1
+            totals[outcome] += 1
+    version = platform.python_version()
+    live = "KOVAC_LIVE=1 (live PyPI checks enabled)" if os.environ.get("KOVAC_LIVE") == "1" else "KOVAC_LIVE not set (live checks skipped)"
+    lines = [
+        f"{SECTION_PREFIX}{version}]",
+        f"run at (UTC): {datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}",
+        f"python {version} · pytest {pytest.__version__} · {platform.system()} {platform.machine()}",
+        f"live: {live}",
+        f"bundled zip sha256: {_sha256(ZIP)}",
+        f"brand_rules.toml sha256: {_sha256(RULES)}",
+        f"pytest exit status: {exitstatus}",
+        "totals: " + ", ".join(f"{n} {k}" for k, n in sorted(totals.items())) if totals else "totals: none",
+        "by file:",
+    ]
+    for name in sorted(by_file):
+        counts = ", ".join(f"{n} {k}" for k, n in sorted(by_file[name].items()))
+        lines.append(f"  {name}: {counts}")
+    return lines
+
+
+def _read_sections() -> dict[str, list[str]]:
+    sections: dict[str, list[str]] = {}
+    if not RESULTS.is_file():
+        return sections
+    current: list[str] | None = None
+    for line in RESULTS.read_text(encoding="utf-8").split("\n"):
+        if line.startswith(SECTION_PREFIX):
+            current = [line]
+            sections[line] = current
+        elif line == FOOTER[0] or line == "---":
+            current = None
+        elif current is not None and line:
+            current.append(line)
+    return sections
+
+
+def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:  # noqa: ARG001
+    sections = _read_sections()
+    mine = _section(terminalreporter.stats, int(exitstatus))
+    for key in [k for k in sections if k == mine[0]]:
+        del sections[key]
+    sections[mine[0]] = mine
+
+    def order(key: str) -> tuple[int, ...]:
+        raw = key[len(SECTION_PREFIX):].rstrip("]")
+        return tuple(int(p) if p.isdigit() else 0 for p in raw.split("."))
+
+    out = [TITLE, "=" * len(TITLE), ""]
+    for key in sorted(sections, key=order):
+        out.extend(sections[key])
+        out.append("")
+    out.extend(["---", *FOOTER, ""])
+    RESULTS.write_text("\n".join(out), encoding="utf-8", newline="\n")
+    terminalreporter.write_line(f"results written to tests/{RESULTS.name}")

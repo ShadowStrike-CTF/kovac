@@ -24,11 +24,19 @@ classifiers = [
     "Operating System :: OS Independent",
 ]
 
+[project.scripts]
+kovac = "kovac.cli.main:main"
+
 [project.urls]
 "Source" = "https://github.com/ShadowStrike-CTF/kovac"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/kovac"]
+# .zip is non-Python data inside the package directory; hatchling includes
+# package-directory files in the wheel. Belt and braces:
+[tool.hatch.build.targets.wheel.force-include]
+"src/kovac/templates/stub_template_v1_0_15.zip" = "kovac/templates/stub_template_v1_0_15.zip"
+"src/kovac/rules/brand_rules.toml" = "kovac/rules/brand_rules.toml"
 
 # Internal files never ship in the sdist, even if the .gitignore guard is missing.
 [tool.hatch.build.targets.sdist]

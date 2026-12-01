@@ -1,0 +1,113 @@
+# © 2026 Strategos Pty Ltd. All rights reserved.
+# Aut Viam Inveniam Aut Faciam
+"""Plain data types shared by the core modules."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+
+class PublicText(StrEnum):
+    RESERVED = "reserved"
+    WALLED = "walled"
+    RELEASED = "released"
+
+
+class PyPIState(StrEnum):
+    AVAILABLE_UNCONFIRMED = "available_unconfirmed"
+    TAKEN = "taken"
+    UNKNOWN = "unknown"
+
+
+class GitHubState(StrEnum):
+    ABSENT = "absent"
+    EXISTS_EMPTY = "exists_empty"
+    EXISTS = "exists"
+    NOT_CHECKED = "not_checked"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class StubSpec:
+    """Validated inputs for one new stub. The version comes from the rules file."""
+
+    slug: str
+    display_name: str
+    tier: int
+    origin: str
+    public_text: PublicText
+    repo: str
+    org: str
+    year: int
+    family: str | None = None
+
+    @property
+    def import_name(self) -> str:
+        return self.slug.replace("-", "_")
+
+
+@dataclass(frozen=True)
+class Owner:
+    """One PyPI owner role, or a package-metadata name when roles are absent."""
+
+    name: str
+    role: str
+
+
+@dataclass(frozen=True)
+class PyPIStatus:
+    state: PyPIState
+    owners: tuple[Owner, ...] = ()
+    owners_from_metadata: bool = False
+    organization: str | None = None
+    latest_version: str | None = None
+    last_upload: str | None = None
+    reason: str | None = None
+
+
+@dataclass(frozen=True)
+class GitHubStatus:
+    state: GitHubState
+    url: str | None = None
+    reason: str | None = None
+    exit_code: int | None = None
+    """Exit code of the error behind an ``unknown`` state, if any."""
+
+
+@dataclass
+class HistoryEntry:
+    action: str
+    at: str
+    version: str
+    changed: list[str] = field(default_factory=list)
+    commit: str | None = None
+    tag: str | None = None
+    kovac_version: str = ""
+
+
+@dataclass
+class StubRecord:
+    """One registry entry. Fields missing from an old (schema 1) entry are None."""
+
+    slug: str
+    import_name: str | None
+    display_name: str | None
+    tier: int | None
+    origin: str | None
+    owner: str | None
+    family: str | None
+    public_text: str | None
+    released_text: str | None
+    rules_version: str | None
+    version: str | None
+    github_org: str | None
+    repo: str | None
+    github_url: str | None
+    local_path: str | None
+    template_version: str | None
+    created_at: str | None
+    updated_at: str | None
+    last_tag: str | None
+    pending: list[str] = field(default_factory=list)
+    history: list[HistoryEntry] = field(default_factory=list)

@@ -34,5 +34,4 @@ Use this exact form. A form without "Digger" is wrong. Never put internal projec
 
 <!-- Repo-specific, public-safe notes only: build/test commands, layout, conventions.
      Anything internal goes in CLAUDE.local.md (gitignored), never here. -->
-
 Never commit design documents, specifications or working notes to this repository, on any branch. Deliver them in chat.

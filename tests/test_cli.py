@@ -1,0 +1,421 @@
+# © 2026 Strategos Pty Ltd. All rights reserved.
+# Aut Viam Inveniam Aut Faciam
+"""The command line: version, list and check, with exact text and exit codes."""
+
+from __future__ import annotations
+
+import io
+import json
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+import pytest
+from fakes import FakeHttp, response
+
+from kovac import __version__
+from kovac.cli.main import main
+from kovac.core.http import TransportError
+from kovac.core.models import HistoryEntry, StubRecord
+from kovac.core.registry import Registry
+
+ROOT = Path(__file__).resolve().parent.parent
+PYPI = "https://pypi.org/pypi/{}/json"
+GH = "https://api.github.com"
+CAVEAT = "        (PyPI may still refuse a name that is too similar to an existing project; final confirmation happens at first publish.)"
+
+
+def run(argv, env, http=None):
+    out, err = io.StringIO(), io.StringIO()
+    code = main(argv, env=env, http=http or FakeHttp(), out=out, err=err)
+    return code, out.getvalue(), err.getvalue()
+
+
+# --- version, help, usage -----------------------------------------------------------
+
+@pytest.mark.parametrize("argv", [["version"], ["--version"], ["-V"], ["list", "--version"]])
+def test_version(kovac_env, argv):
+    code, out, err = run(argv, kovac_env)
+    assert (code, out, err) == (0, f"kovac {__version__}\n", "")
+    assert __version__ == "1.0.0"
+
+
+def test_help_lists_only_the_built_commands(kovac_env):
+    code, out, _ = run(["--help"], kovac_env)
+    assert code == 0
+    commands = [line.split()[0] for line in out.split("\n") if line.startswith("    ") and line[4:5].strip()]
+    assert commands == ["version", "list", "check"]
+
+
+def test_no_command_prints_help_and_exits_2(kovac_env):
+    code, out, err = run([], kovac_env)
+    assert code == 2 and out == ""
+    assert err.startswith("usage: kovac")
+
+
+def test_unknown_command_exit_2(kovac_env):
+    code, out, err = run(["frobnicate"], kovac_env)
+    assert code == 2 and out == ""
+    assert "kovac: error: argument command: invalid choice: 'frobnicate'" in err
+
+
+def test_unknown_flag_exit_2(kovac_env):
+    code, _, err = run(["check", "demo-tool", "--bogus"], kovac_env)
+    assert code == 2
+    assert "unrecognized arguments: --bogus" in err
+
+
+def test_missing_slug_exit_2(kovac_env):
+    code, _, err = run(["check"], kovac_env)
+    assert code == 2
+    assert "SLUG" in err
+
+
+def test_global_options_before_or_after_the_command(kovac_env):
+    http = FakeHttp().add("GET", PYPI.format("demo-tool"), response(404))
+    for argv in (["--verbose", "check", "demo-tool"], ["check", "demo-tool", "--verbose"], ["check", "--no-color", "demo-tool"]):
+        assert run(argv, kovac_env, http)[0] == 0
+
+
+# --- list ---------------------------------------------------------------------------
+
+def _record(slug, **changes):
+    values = dict(
+        slug=slug, import_name=slug.replace("-", "_"), display_name="Démo", tier=2, origin="c", owner="strategos",
+        family=None, public_text="walled", released_text=None, rules_version="6", version="0.0.1",
+        github_org="Example-Org", repo=slug, github_url=f"https://github.com/Example-Org/{slug}", local_path=None,
+        template_version="1.0.15", created_at="2026-11-30T10:00:00+11:00", updated_at="2026-12-01T09:00:00+11:00",
+        last_tag=None, pending=[], history=[HistoryEntry("new", "2026-11-30T10:00:00+11:00", "0.0.1", [], None, None, "1.0.0")],
+    )
+    values.update(changes)
+    return StubRecord(**values)
+
+
+def _seed(env, *records):
+    registry = Registry.at_home(Path(env["KOVAC_HOME"]))
+    for record in records:
+        registry.upsert(record)
+    return registry
+
+
+def test_list_empty_registry(kovac_env):
+    code, out, err = run(["list"], kovac_env)
+    path = Path(kovac_env["KOVAC_HOME"]) / "registry.json"
+    assert (code, out, err) == (0, f"No stubs recorded in {path}.\n", "")
+    assert not Path(kovac_env["KOVAC_HOME"]).exists()
+
+
+def test_list_empty_json(kovac_env):
+    assert run(["list", "--json"], kovac_env)[:2] == (0, "[]\n")
+
+
+def test_list_table_sorted_by_slug(kovac_env):
+    _seed(kovac_env, _record("zeta-stub", tier=4, origin="m", owner="shadowstrike", public_text="reserved"), _record("alpha-stub"))
+    code, out, _ = run(["list"], kovac_env)
+    assert code == 0
+    assert out.split("\n") == [
+        "SLUG        DISPLAY  TIER  ORIGIN  OWNER         TEXT      VERSION  UPDATED     GITHUB",
+        "alpha-stub  Démo     2     c       strategos     walled    0.0.1    2026-12-01  Example-Org/alpha-stub",
+        "zeta-stub   Démo     4     m       shadowstrike  reserved  0.0.1    2026-12-01  Example-Org/zeta-stub",
+        "",
+    ]
+
+
+def test_list_filters(kovac_env):
+    _seed(kovac_env, _record("zeta-stub", tier=4, origin="m", owner="shadowstrike"), _record("alpha-stub"))
+    out = run(["list", "--origin", "m"], kovac_env)[1]
+    assert "zeta-stub" in out and "alpha-stub" not in out
+    out = run(["list", "--owner", "strategos"], kovac_env)[1]
+    assert "alpha-stub" in out and "zeta-stub" not in out
+    assert run(["list", "-g", "d"], kovac_env)[1] == "No stubs match the filters.\n"
+
+
+def test_br11_list_rejects_an_origin_outside_the_rules(kovac_env):
+    code, out, err = run(["list", "--origin", "zz"], kovac_env)
+    assert code == 2 and out == ""
+    assert "argument --origin/-g: invalid choice: 'zz' (choose from c, m, d, sa, infra)" in err
+
+
+def test_list_rejects_an_unknown_owner(kovac_env):
+    code, _, err = run(["list", "--owner", "nobody"], kovac_env)
+    assert code == 2
+    assert "(choose from strategos, shadowstrike)" in err
+
+
+def test_list_json(kovac_env):
+    _seed(kovac_env, _record("alpha-stub"))
+    code, out, _ = run(["list", "--json"], kovac_env)
+    data = json.loads(out)
+    assert code == 0
+    assert data[0]["slug"] == "alpha-stub"
+    assert data[0]["display_name"] == "Démo"
+    assert "Démo" in out
+
+
+def test_list_schema_1_shows_question_marks(kovac_env):
+    home = Path(kovac_env["KOVAC_HOME"])
+    home.mkdir(parents=True)
+    (home / "registry.json").write_text(json.dumps({"schema_version": 1, "tools": [{"slug": "old-stub", "display_name": "Old"}]}), encoding="utf-8")
+    out = run(["list"], kovac_env)[1]
+    assert out.split("\n")[1] == "old-stub  Old      ?     ?       ?      ?     ?        ?        ?"
+
+
+def test_list_corrupt_registry_exit_11(kovac_env):
+    home = Path(kovac_env["KOVAC_HOME"])
+    home.mkdir(parents=True)
+    (home / "registry.json").write_text("{oops", encoding="utf-8")
+    code, out, err = run(["list"], kovac_env)
+    assert code == 11 and out == ""
+    assert err.startswith(f"kovac: error: Registry {home / 'registry.json'} is not valid JSON (")
+    assert err.endswith("  hint: Fix or move the file, then re-run.\n")
+
+
+def test_list_bad_config_exit_14(kovac_env):
+    home = Path(kovac_env["KOVAC_HOME"])
+    home.mkdir(parents=True)
+    (home / "config.toml").write_text("x = \n", encoding="utf-8")
+    assert run(["list"], kovac_env)[0] == 14
+
+
+def test_list_config_warning_goes_to_stderr(kovac_env):
+    home = Path(kovac_env["KOVAC_HOME"])
+    home.mkdir(parents=True)
+    (home / "config.toml").write_text('colour = "x"\n', encoding="utf-8")
+    code, out, err = run(["list"], kovac_env)
+    assert code == 0
+    assert err == f'kovac: warning: {home / "config.toml"} has an unknown key "colour"; it is ignored.\n'
+
+
+def test_list_broken_rules_file_exit_10_only_when_filtering(kovac_env, tmp_path):
+    bad = tmp_path / "rules.toml"
+    bad.write_text("nope = \n", encoding="utf-8")
+    env = {**kovac_env, "KOVAC_RULES_FILE": str(bad)}
+    assert run(["list"], env)[0] == 0
+    assert run(["list", "--origin", "c"], env)[0] == 10
+
+
+# --- check: human text ---------------------------------------------------------------
+
+TAKEN = {
+    "info": {"version": "0.0.3"},
+    "ownership": {"organization": None, "roles": [{"role": "Owner", "user": "demo-owner"}]},
+    "releases": {"0.0.3": [{"upload_time_iso_8601": "2026-03-01T00:00:09.000000Z"}]},
+}
+
+
+def test_check_available_without_token(kovac_env):
+    http = FakeHttp().add("GET", PYPI.format("demo-tool"), response(404))
+    code, out, err = run(["check", "demo-tool"], kovac_env, http)
+    assert code == 0 and err == ""
+    assert out.split("\n") == [
+        "PyPI:   available — not found on PyPI",
+        CAVEAT,
+        "GitHub: not checked (GITHUB_TOKEN not set)",
+        "",
+    ]
+    assert [c.url for c in http.calls] == [PYPI.format("demo-tool")]
+
+
+def test_check_taken_exit_4(kovac_env):
+    http = FakeHttp().add("GET", PYPI.format("demo-tool"), response(200, TAKEN))
+    code, out, _ = run(["check", "demo-tool"], kovac_env, http)
+    assert code == 4
+    assert out.split("\n")[0] == "PyPI:   taken — owners: demo-owner (Owner); latest 0.0.3, last upload 2026-03-01"
+
+
+def test_check_pypi_unknown_exit_7(kovac_env):
+    http = FakeHttp().add("GET", PYPI.format("demo-tool"), TransportError("timed out"))
+    code, out, _ = run(["check", "demo-tool"], kovac_env, http)
+    assert code == 7
+    assert out.split("\n")[0] == "PyPI:   unknown — timed out"
+
+
+def _with_github(http, repo_answer, commits_answer=None, owner="Example-Org", repo="demo-tool"):
+    http.add("GET", f"{GH}/users/{owner}", response(200, {"type": "Organization"}))
+    http.add("GET", f"{GH}/repos/{owner}/{repo}", repo_answer)
+    if commits_answer is not None:
+        http.add("GET", f"{GH}/repos/{owner}/{repo}/commits?per_page=1", commits_answer)
+    return http
+
+
+def _token_env(kovac_env):
+    return {**kovac_env, "GITHUB_TOKEN": "tok-123456", "KOVAC_GITHUB_ORG": "Example-Org"}
+
+
+def test_check_with_token_name_free(kovac_env):
+    http = _with_github(FakeHttp().add("GET", PYPI.format("demo-tool"), response(404)), response(404))
+    code, out, _ = run(["check", "demo-tool"], _token_env(kovac_env), http)
+    assert code == 0
+    assert out.split("\n")[2] == "GitHub: Example-Org/demo-tool — name free"
+    assert http.calls[-1].headers["Authorization"] == "Bearer tok-123456"
+
+
+def test_check_repo_exists_exit_5(kovac_env):
+    http = _with_github(
+        FakeHttp().add("GET", PYPI.format("demo-tool"), response(404)),
+        response(200, {"html_url": "https://github.com/Example-Org/demo-tool"}),
+        response(200, [{}]),
+    )
+    code, out, _ = run(["check", "demo-tool"], _token_env(kovac_env), http)
+    assert code == 5
+    assert out.split("\n")[2] == "GitHub: Example-Org/demo-tool — exists (https://github.com/Example-Org/demo-tool)"
+
+
+def test_check_repo_exists_empty_exit_5(kovac_env):
+    http = _with_github(FakeHttp().add("GET", PYPI.format("demo-tool"), response(404)), response(200, {}), response(409))
+    code, out, _ = run(["check", "demo-tool"], _token_env(kovac_env), http)
+    assert code == 5
+    assert out.split("\n")[2] == "GitHub: Example-Org/demo-tool — exists but is empty"
+
+
+def test_check_repo_flag_and_org_flag(kovac_env):
+    http = _with_github(FakeHttp().add("GET", PYPI.format("demo-tool"), response(404)), response(404), owner="Other-Org", repo="other-name")
+    code, out, _ = run(["check", "demo-tool", "-r", "other-name", "--org", "Other-Org"], _token_env(kovac_env), http)
+    assert code == 0
+    assert out.split("\n")[2] == "GitHub: Other-Org/other-name — name free"
+
+
+def test_check_bad_token_exit_6(kovac_env):
+    http = FakeHttp().add("GET", PYPI.format("demo-tool"), response(404)).add("GET", f"{GH}/users/Example-Org", response(401))
+    code, out, _ = run(["check", "demo-tool"], _token_env(kovac_env), http)
+    assert code == 6
+    assert out.split("\n")[2] == "GitHub: unknown — GitHub rejected the token (401)."
+
+
+def test_check_github_network_exit_7(kovac_env):
+    http = FakeHttp().add("GET", PYPI.format("demo-tool"), response(404)).add("GET", f"{GH}/users/Example-Org", TransportError("refused"))
+    assert run(["check", "demo-tool"], _token_env(kovac_env), http)[0] == 7
+
+
+def test_check_taken_wins_over_repo_exists(kovac_env):
+    http = _with_github(FakeHttp().add("GET", PYPI.format("demo-tool"), response(200, TAKEN)), response(200, {}), response(200, [{}]))
+    assert run(["check", "demo-tool"], _token_env(kovac_env), http)[0] == 4
+
+
+def test_check_invalid_slug_exit_3(kovac_env):
+    code, out, err = run(["check", "Bad_Name"], kovac_env)
+    assert code == 3 and out == ""
+    assert err == (
+        "kovac: error: Package name: Use lowercase letters, digits and single hyphens; "
+        "start with a letter (e.g. canalis, kovac-tools).\n"
+    )
+
+
+def test_check_invalid_repo_exit_3(kovac_env):
+    # "--repo -bad" would be read as an unknown option (exit 2); "=" passes the value.
+    code, _, err = run(["check", "demo-tool", "--repo=-bad"], kovac_env)
+    assert code == 3
+    assert err == "kovac: error: Repository name: Use lowercase letters, digits and hyphens; no leading/trailing hyphen.\n"
+
+
+def test_check_stdlib_name_warns_and_continues(kovac_env):
+    http = FakeHttp().add("GET", PYPI.format("json"), response(200, TAKEN))
+    code, _, err = run(["check", "json"], kovac_env, http)
+    assert code == 4
+    assert err == 'kovac: warning: ⚠ "json" shadows a Python standard-library module.\n'
+
+
+# --- check --json ----------------------------------------------------------------------
+
+def test_check_json_available(kovac_env):
+    http = FakeHttp().add("GET", PYPI.format("demo-tool"), response(404))
+    code, out, err = run(["check", "demo-tool", "--json"], kovac_env, http)
+    assert code == 0 and err == ""
+    assert json.loads(out) == {
+        "slug": "demo-tool",
+        "pypi": {"state": "available_unconfirmed", "owners": [], "organization": None, "latest_version": None, "last_upload": None},
+        "github": {"state": "not_checked", "url": None},
+    }
+
+
+def test_check_json_taken_still_prints_json(kovac_env):
+    http = FakeHttp().add("GET", PYPI.format("demo-tool"), response(200, TAKEN))
+    code, out, _ = run(["check", "demo-tool", "--json"], kovac_env, http)
+    data = json.loads(out)
+    assert code == 4
+    assert data["pypi"]["state"] == "taken"
+    assert data["pypi"]["owners"] == [{"name": "demo-owner", "role": "Owner"}]
+
+
+@pytest.mark.parametrize(("answers", "state"), [((response(404),), "absent"), ((response(200, {}), response(409)), "exists_empty")])
+def test_check_json_github_states(kovac_env, answers, state):
+    http = _with_github(FakeHttp().add("GET", PYPI.format("demo-tool"), response(404)), *answers)
+    out = run(["check", "demo-tool", "--json"], _token_env(kovac_env), http)[1]
+    assert json.loads(out)["github"]["state"] == state
+
+
+# --- safety ---------------------------------------------------------------------------
+
+def test_token_never_printed(kovac_env):
+    env = {**_token_env(kovac_env), "GITHUB_TOKEN": "secret-value-91ab"}
+    http = FakeHttp().add("GET", PYPI.format("demo-tool"), response(404)).add("GET", f"{GH}/users/Example-Org", response(403, {"message": "nope"}))
+    for flags in ([], ["--json"], ["--verbose"]):
+        _, out, err = run(["check", "demo-tool", *flags], env, http)
+        assert "secret-value-91ab" not in out + err
+
+
+def test_verbose_prints_method_and_url(kovac_env, monkeypatch):
+    calls = []
+
+    class Opener:
+        def open(self, req, timeout):
+            calls.append(req.full_url)
+            raise __import__("urllib.error").error.URLError("offline")
+
+    import kovac.core.http as http_module
+
+    monkeypatch.setattr(http_module.urllib.request, "build_opener", lambda *a: Opener())
+    out, err = io.StringIO(), io.StringIO()
+    code = main(["check", "demo-tool", "--verbose"], env=kovac_env, out=out, err=err)
+    assert code == 7
+    assert err.getvalue() == "  GET https://pypi.org/pypi/demo-tool/json\n"
+
+
+def test_internal_error_exit_1(kovac_env, monkeypatch):
+    import kovac.cli.main as cli
+
+    monkeypatch.setattr(cli, "_cmd_version", lambda *a: 1 / 0)
+    code, _, err = run(["version"], kovac_env)
+    assert code == 1
+    assert err == (
+        "kovac: error: Unexpected error: ZeroDivisionError: division by zero\n"
+        "  hint: Please report this with the output of --verbose.\n"
+    )
+
+
+def test_ctrl_c_exit_130(kovac_env, monkeypatch):
+    import kovac.cli.main as cli
+
+    def interrupt(*a):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(cli, "_cmd_version", interrupt)
+    code, _, err = run(["version"], kovac_env)
+    assert code == 130
+    assert err == "kovac: error: Aborted — nothing further was changed.\n"
+
+
+def test_colour_only_when_wanted(kovac_env):
+    class Tty(io.StringIO):
+        def isatty(self):
+            return True
+
+    for argv, env, coloured in ((["check", "Bad"], kovac_env, True), (["--no-color", "check", "Bad"], kovac_env, False), (["check", "Bad"], {**kovac_env, "NO_COLOR": "1"}, False)):
+        err = Tty()
+        main(argv, env=env, http=FakeHttp(), out=io.StringIO(), err=err)
+        assert ("\033[31m" in err.getvalue()) is coloured
+
+
+# --- entry points ------------------------------------------------------------------------
+
+def test_console_script_entry_point():
+    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert data["project"]["scripts"] == {"kovac": "kovac.cli.main:main"}
+    assert data["project"]["version"] == "1.0.0"
+
+
+def test_python_dash_m(kovac_env):
+    env = {**kovac_env, "PYTHONPATH": str(ROOT / "src")}
+    result = subprocess.run([sys.executable, "-m", "kovac", "version"], capture_output=True, text=True, env=env, check=False)
+    assert (result.returncode, result.stdout) == (0, f"kovac {__version__}\n")
