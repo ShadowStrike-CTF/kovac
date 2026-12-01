@@ -49,6 +49,7 @@ EXPECTED_KEYS = {
     # Messages the table leaves unwritten, worded for this build.
     "rules_invalid": 10, "template_drift": 10, "template_hash": 10,
     "template_unsafe_member": 10, "template_output": 10, "stub_state": 16,
+    "rule_refused": 3,
 }
 
 

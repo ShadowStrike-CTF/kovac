@@ -71,6 +71,7 @@ MESSAGES: dict[str, MessageSpec] = {
         "{field} is required (missing flag {flag} and --no-input is set).",
     ),
     "invalid_field": MessageSpec(ExitCode.INVALID_INPUT, "{field}: {error}"),
+    "rule_refused": MessageSpec(ExitCode.INVALID_INPUT, "{reason}"),
     "pypi_taken": MessageSpec(
         ExitCode.PYPI_TAKEN,
         '"{slug}" is already on PyPI — owners: {owners}; latest {version}, last upload {date}.',

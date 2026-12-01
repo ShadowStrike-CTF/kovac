@@ -1,0 +1,49 @@
+# © 2026 Strategos Pty Ltd. All rights reserved.
+# Aut Viam Inveniam Aut Faciam
+
+rules_version = "6"
+source = "kovac brand rules"
+
+[version]
+initial = "0.0.1"
+update_step = "patch"
+stub_ceiling = "0.0"
+update_refuses_from = "0.1.0"
+
+[origins]
+accepted = ["c", "m", "d", "sa", "infra"]
+
+[owners.strategos]
+holder = "Strategos Pty Ltd"
+author = "Strategos"
+
+[owners.shadowstrike]
+holder = "ShadowStrike"
+author = "ShadowStrike"
+
+[tiers]
+1 = { owner = "strategos", suffix = "Part of the Strategos Suite." }
+2 = { owner = "strategos", suffix = "by Strategos." }
+3 = { owner = "shadowstrike", suffix = "by ShadowStrike." }
+4 = { owner = "shadowstrike", suffix = "by ShadowStrike." }
+
+[origin_check]
+needs_written_assignment = ["c", "m"]
+strategos_tiers = [1, 2]
+strategos_origins = ["d", "sa", "infra"]
+refused_at_tiers = [3, 4]
+
+[text]
+walled = "{author} tool. Coming soon."
+reserved = "Reserved name — {display}. {suffix}"
+
+[header]
+walled = "{author} tool. Coming soon."
+reserved = "Reserved name."
+
+[public_text]
+default = "walled"
+
+[sdist]
+forbidden = ["TEMPLATE_GUIDE.md", "CLAUDE.md", "CLAUDE.local.md"]
+pending = [".gitattributes", ".github/"]
