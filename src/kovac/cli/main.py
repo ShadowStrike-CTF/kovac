@@ -34,6 +34,7 @@ from kovac.core.markers import load_markers
 from kovac.core.models import GitHubState, GitHubStatus, PyPIState
 from kovac.core.new import NewDeps, NewOptions, NewRun, check_trailer_model
 from kovac.core.pypi import PyPIClient
+from kovac.core.record_text import RecordOptions, run_record_text
 from kovac.core.registry import Registry, record_to_dict
 from kovac.core.rules import load_rules
 from kovac.core.update import UpdateDeps, UpdateOptions, UpdateRun
@@ -140,8 +141,22 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     update_mode.add_argument("--prepare-only", action="store_true", help="Change, check and commit locally only (the default).")
     update_mode.add_argument("--full", action="store_true", help="Also push the commit, and the tag once you type it.")
 
+    record = commands.add_parser(
+        "record-text", help="Record a released tool's public sentence (registry only)."
+    )
+    _add_global_options(record, top_level=False)
+    record.add_argument("slug", metavar="SLUG", help="Stub whose sentence is recorded.")
+    record.add_argument("-s", "--sentence", help="The public sentence exactly as published, suffix included.")
+    record.add_argument("--confirm-released", action="store_true", help="Confirm that this tool is recorded as released.")
+    record.add_argument("-y", "--yes", action="store_true", help="Answer yes to the final confirmation.")
+    record.add_argument("--no-input", action="store_true", help="Never ask; a missing value stops the run.")
+    record.add_argument("-n", "--dry-run", action="store_true", help="Show the registry change; write nothing.")
+
     parser.set_defaults(
-        _commands={"version": version, "list": listing, "check": check, "new": new, "update": update}
+        _commands={
+            "version": version, "list": listing, "check": check, "new": new, "update": update,
+            "record-text": record,
+        }
     )
     return parser
 
@@ -372,6 +387,25 @@ def _cmd_update(args, term: Terminal, env, http: HttpClient, extras: dict) -> in
     return _print_outcome(term, UpdateRun(opts, ctx, deps).run())
 
 
+def _cmd_record_text(args, term: Terminal, env, extras: dict) -> int:
+    config, markers = _writing_preflight(args, term, env)
+    rules = load_rules(config.get_path("rules_file"))
+    for message in rules.warnings:
+        term.warning(message)
+    opts = RecordOptions(
+        slug=args.slug, sentence=args.sentence, confirm_released=args.confirm_released, yes=args.yes,
+        no_input=args.no_input, dry_run=args.dry_run, handover_dir=config.get_path("handover_dir"),
+    )
+    # No git runner and no HTTP client: this command touches the registry only.
+    ctx = Context(
+        config=config, rules=rules, http=None, git=None, registry=Registry.at_home(config.home),
+        markers=markers, reporter=TerminalReporter(term),
+        prompter=extras.get("prompter") or TerminalPrompter(term.out, extras.get("stdin")),
+        env=env, clock=extras.get("clock") or utc_now,
+    )
+    return _print_outcome(term, run_record_text(opts, ctx))
+
+
 # --- entry point ---------------------------------------------------------------------
 
 def main(
@@ -419,6 +453,8 @@ def main(
             return _cmd_new(args, term, env, http, args._commands["new"], extras)
         if args.command == "update":
             return _cmd_update(args, term, env, http, extras)
+        if args.command == "record-text":
+            return _cmd_record_text(args, term, env, extras)
         return _cmd_check(args, term, env, http)
     except SystemExit as exc:
         return int(exc.code or 0)

@@ -215,6 +215,11 @@ MESSAGES: dict[str, MessageSpec] = {
         "\"{slug}\" is not in kovac's registry.",
         'Only stubs made with "kovac new" can be updated; adopting an existing stub is not built yet.',
     ),
+    "record_not_registered": MessageSpec(
+        ExitCode.STUB_NOT_FOUND,
+        "\"{slug}\" is not in kovac's registry.",
+        'Only stubs made with "kovac new" can have a released sentence recorded.',
+    ),
     "target_exists": MessageSpec(
         ExitCode.LOCAL_CONFLICT,
         "{path} already exists and was not created by kovac.",
