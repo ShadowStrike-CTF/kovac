@@ -268,7 +268,7 @@ MESSAGES: dict[str, MessageSpec] = {
     "trailer_unset": MessageSpec(
         ExitCode.CONFIG,
         "Commit trailer model is not configured.",
-        "Set trailer_model in {config_path} or KOVAC_TRAILER_MODEL.",
+        'Add this line to {config_path}: trailer_model = "<model name from your commit-trailer standard>"',
     ),
     "trailer_invalid": MessageSpec(
         ExitCode.CONFIG,

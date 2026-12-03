@@ -299,7 +299,8 @@ def test_trailer_unset_exit_14(env):
     assert code == 14
     assert err.split("\n")[:2] == [
         "kovac: error: Commit trailer model is not configured.",
-        f"  hint: Set trailer_model in {Path(env['KOVAC_HOME']) / 'config.toml'} or KOVAC_TRAILER_MODEL.",
+        f"  hint: Add this line to {Path(env['KOVAC_HOME']) / 'config.toml'}: "
+        'trailer_model = "<model name from your commit-trailer standard>"',
     ]
 
 
