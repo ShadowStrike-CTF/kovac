@@ -135,6 +135,8 @@ def test_hg01_prepare_run_end_to_end(env):
     ]
     assert "It must show 404 Not Found. Screenshot it. If it shows a project, stop." in text
     assert "python -m pip download exampletool==0.0.1 --no-deps -d exampletool_check" in text
+    assert f"cd '{stub}'\ngit -c tag.gpgSign=false tag v0.0.1\ngit push origin v0.0.1\n" in text
+    assert "\ngit tag v0.0.1\n" not in text
     assert f"| Initial commit | commit {runner.head(stub)}; git ls-files lists exactly the 6 rendered files |" in text
     assert "- Placeholder check: `git grep -n -w -E \"PACKAGENAME|DISPLAYNAME|REPONAME|ONELINER|YEAR\"` → none" in text
     assert text.endswith("\n") and "\r\n" not in text

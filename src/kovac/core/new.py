@@ -754,7 +754,7 @@ class NewRun:
             steps.append(LeftStep(
                 f"Tag {self.tag} to publish",
                 f"Pushing the tag starts the publish workflow for {spec.slug} {self.version}.",
-                (f"cd {path}", f"git tag {self.tag}", f"git push origin {self.tag}"),
+                (f"cd {path}", f"git -c tag.gpgSign=false tag {self.tag}", f"git push origin {self.tag}"),
                 f"`* [new tag] {self.tag} -> {self.tag}`, then a green publish run in GitHub Actions",
                 f"https://pypi.org/project/{spec.slug}/{self.version}/ exists.",
             ))
