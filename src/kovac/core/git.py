@@ -258,7 +258,9 @@ class GitRunner:
             if existing == head:
                 return False
             raise error("tag_conflict", tag=tag)
-        self.run(["tag", tag], repo)
+        # A lightweight tag, never signed: a person's tag-signing setting would
+        # otherwise turn it into an annotated tag and open an editor nobody sees.
+        self.run(["-c", "tag.gpgSign=false", "tag", tag], repo)
         return True
 
 

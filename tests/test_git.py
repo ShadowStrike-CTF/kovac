@@ -280,6 +280,21 @@ def test_gt_tag_create_reuse_and_conflict(git_env, tmp_path):
     assert info.value.message == "Tag v0.0.1 already exists and points to a different commit."
 
 
+def test_gt_tag_is_lightweight_even_with_tag_signing_on(git_env, tmp_path):
+    config = Path(git_env["GIT_CONFIG_GLOBAL"])
+    config.write_text(
+        config.read_text(encoding="utf-8").replace("[tag]\n\tgpgsign = false", "[tag]\n\tgpgsign = true"),
+        encoding="utf-8",
+    )
+    assert "gpgsign = true" in config.read_text(encoding="utf-8")
+    git = GitRunner(git_env)
+    repo = tmp_path / "stub"
+    head = _committed(git, repo, {"a.txt": "a\n"})
+    assert git.create_tag(repo, "v0.0.1") is True
+    assert git.run(["cat-file", "-t", "refs/tags/v0.0.1"], repo).stdout.strip() == "commit"
+    assert git.tag_target(repo, "v0.0.1") == head
+
+
 def test_gt_tag_push_seen_by_ls_remote(git_env, tmp_path):
     git = GitRunner(git_env)
     origin, repo = _pushed_pair(git, tmp_path)
