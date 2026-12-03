@@ -135,6 +135,7 @@ class StubFiles:
                 changes.append(
                     LineChange(field.file, index + 1, _strip_cr(lines[index]), expected, wanted)
                 )
+        changes.sort(key=lambda change: (self.names.index(change.file), change.line))
         return changes
 
     def apply(self, changes: list[LineChange]) -> dict[str, bytes]:

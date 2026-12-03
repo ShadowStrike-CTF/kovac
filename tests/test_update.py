@@ -166,7 +166,7 @@ def test_br12_reserved_to_walled_prepared(env):
     assert git.changed_files(stub) == []
 
     record = registry(env).get("exampletool")
-    assert (record.public_text, record.version, record.pending, record.last_tag) == ("walled", "0.0.2", ["push", "tag"], None)
+    assert (record.public_text, record.version, record.pending, record.last_tag) == ("walled", "0.0.2", ["github_repo", "pypi_environment", "push", "trusted_publisher", "tag"], None)
     assert [h.action for h in record.history] == ["new", "update"]
     assert record.history[-1].changed == ["public_text", "version"] and record.history[-1].commit == git.head(stub)
 
@@ -423,7 +423,7 @@ def test_up04_tag_not_typed_is_partial(env, tmp_path, typed):
     assert "kovac — exampletool updated: public_text, version; tag v0.0.2 not pushed" in out
     report = handover_files(env, "exampletool.update-report.*.md")[0].read_text(encoding="utf-8")
     assert "status PARTIAL" in report and "Tag v0.0.2: not pushed" in report
-    assert registry(env).get("exampletool").pending == ["tag"]
+    assert registry(env).get("exampletool").pending == ["pypi_environment", "trusted_publisher", "tag"]
 
 
 def test_up04_typed_tag_is_pushed_complete(env, tmp_path):
@@ -436,7 +436,7 @@ def test_up04_typed_tag_is_pushed_complete(env, tmp_path):
     assert "status COMPLETE" in report
     assert "Tag v0.0.2: pushed by kovac after the tag was typed at 2026-12-03 12:07 Sydney" in report
     record = registry(env).get("exampletool")
-    assert (record.last_tag, record.pending, record.history[-1].tag) == ("v0.0.2", [], "v0.0.2")
+    assert (record.last_tag, record.pending, record.history[-1].tag) == ("v0.0.2", ["pypi_environment"], "v0.0.2")
 
 
 def test_up04_full_c2_prompt_names_the_push(env, tmp_path):
@@ -489,3 +489,25 @@ def test_dataclass_records_unchanged_fields(env):
     same = ("slug", "import_name", "tier", "origin", "owner", "family", "github_org", "repo", "github_url", "template_version", "created_at")
     assert {k: getattr(after, k) for k in same} == {k: getattr(before, k) for k in same}
     assert dataclasses.is_dataclass(after)
+
+
+def test_never_pushed_stub_guide_starts_with_the_repository(env):
+    make_stub(env)
+    assert update(["-x", "walled", "-y"], env)[0] == 0
+    guide = handover_files(env, "exampletool.update.*.md")[-1].read_text(encoding="utf-8")
+    titles = [line.split(". ", 1)[1] for line in guide.split("\n") if line.startswith("### ")]
+    assert titles == [
+        "Create the GitHub repository", "Push the commits", "Check the new version is free on PyPI",
+        "Add the pending publisher on PyPI", 'Create the "pypi" environment', "Push tag v0.0.2 to publish",
+        "Check the release from outside the repository",
+    ]
+    assert "git remote add origin https://github.com/ShadowStrike-CTF/exampletool.git\ngit push -u origin main" in guide
+
+
+def test_diff_and_report_lines_in_line_order(env):
+    make_stub(env)
+    code, out, _, _ = update(["-x", "walled", "-y"], env)
+    assert code == 0
+    assert out.index("@@ line 10 @@") < out.index("@@ line 11 @@")
+    report = handover_files(env, "exampletool.update-report.*.md")[0].read_text(encoding="utf-8")
+    assert report.index("| pyproject.toml | 10 |") < report.index("| pyproject.toml | 11 |")

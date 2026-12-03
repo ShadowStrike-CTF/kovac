@@ -391,9 +391,18 @@ class UpdateRun:
         return self.full and flow.marks().get("tag") == Mark.SKIPPED
 
     def pending(self, flow: Workflow) -> list[str]:
-        if not self.full:
-            return ["push", "tag"]
-        return [] if self.tag_pushed(flow) else ["tag"]
+        """The registry's pending steps after this run: what was pending before (for
+        example the remote steps of a prepared "new"), less what this run did."""
+        items = list(self.record.pending)
+        if self.full:
+            items = [item for item in items if item not in ("github_repo", "push")]
+            if self.tag_pushed(flow):
+                items = [item for item in items if item not in ("trusted_publisher", "tag")]
+            elif "tag" not in items:
+                items.append("tag")
+        else:
+            items += [item for item in ("push", "tag") if item not in items]
+        return items
 
     def _record_done(self, flow: Workflow) -> bool:
         record = self.ctx.registry.get(self.record.slug)
@@ -560,16 +569,41 @@ class UpdateRun:
                                  (flow.resume_command(),), "the remaining steps marked ✔ or ↷",
                                  "The resumed run ends without a `kovac: error:` line."))
         else:
+            org, repo = self.record.github_org, self.record.repo
+            no_origin = self.ctx.git.remote_url(self.stub) is None
+            if no_origin:
+                left.append(LeftStep(
+                    "Create the GitHub repository",
+                    f"This stub was never pushed: a public, empty repository {org}/{repo} is needed first "
+                    "(no README, licence or .gitignore).",
+                    (f"# In a browser: https://github.com/new → Owner {org} · Name {repo} · Public · nothing added",),
+                    f"https://github.com/{org}/{repo} with the empty-repository quick setup page",
+                    "The repository exists and is empty."))
             if flow.marks().get("push") not in (Mark.DONE, Mark.SKIPPED):
-                left.append(LeftStep("Push the commit", "Publishes the update commit to main.",
-                                     (f"cd {path}", "git push origin main"), "`main -> main`",
-                                     "GitHub shows the update commit on main."))
+                commands = (f"cd {path}", "git push origin main")
+                if no_origin:
+                    commands = (f"cd {path}", f"git remote add origin https://github.com/{org}/{repo}.git",
+                                "git push -u origin main")
+                left.append(LeftStep("Push the commits", "Publishes the stub's commits, this update included, to main.",
+                                     commands, "`main -> main`", "GitHub shows the update commit on main."))
             if not self.tag_pushed(flow):
                 left.append(LeftStep(
                     "Check the new version is free on PyPI",
                     f"Open https://pypi.org/project/{spec_slug}/{self.new.version}/. It must show 404 Not Found. If it shows a release, stop.",
                     (f"# In a browser: https://pypi.org/project/{spec_slug}/{self.new.version}/",),
                     "404 Not Found", "The 404 is seen."))
+                if "trusted_publisher" in self.record.pending:
+                    left.append(LeftStep(
+                        "Add the pending publisher on PyPI",
+                        "The tag only publishes if PyPI trusts this repository's workflow.",
+                        ("# PyPI → Your account → Publishing → Add a pending publisher",
+                         f"# Project {spec_slug} · Owner {org} · Repository {repo} · Workflow publish.yml · Environment pypi"),
+                        f"the pending publisher for {spec_slug} in the Publishing list", "The pending publisher is listed."))
+                if "pypi_environment" in self.record.pending:
+                    left.append(LeftStep(
+                        'Create the "pypi" environment', "The publish workflow runs in this environment.",
+                        (f"# GitHub → {org}/{repo} → Settings → Environments → New environment → pypi",),
+                        "an environment named pypi", "The environment exists."))
                 commands = (f"cd {path}", f"git push origin {self.tag}")
                 if self.opts.no_tag:
                     commands = (f"cd {path}", f"git -c tag.gpgSign=false tag {self.tag}", f"git push origin {self.tag}")
