@@ -2,8 +2,9 @@
 # Aut Viam Inveniam Aut Faciam
 """Test setup, and the results file written at the end of every run.
 
-``tests/results_K1.txt`` holds one section per Python version. A run replaces
-only its own section, so one file shows the whole interpreter matrix.
+``tests/results_K2.txt`` holds one section per Python version. A run replaces
+only its own section, so one file shows the whole interpreter matrix. The earlier
+results file, ``tests/results_K1.txt``, is kept as it was.
 """
 
 from __future__ import annotations
@@ -23,7 +24,9 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-RESULTS = Path(__file__).resolve().parent / "results_K1.txt"
+RESULTS = Path(__file__).resolve().parent / "results_K2.txt"
+#: pytest version recorded in ``results_K1.txt``, shown beside this run's version.
+PYTEST_IN_K1_RESULTS = "9.2.0"
 ZIP = SRC / "kovac" / "templates" / "stub_template_v1_0_15.zip"
 RULES = SRC / "kovac" / "rules" / "brand_rules.toml"
 TITLE = "kovac test results"
@@ -38,6 +41,64 @@ SECTION_PREFIX = "[python "
 def kovac_env(tmp_path: Path) -> dict[str, str]:
     """An environment with KOVAC_HOME in a fresh temp folder and nothing else set."""
     return {"KOVAC_HOME": str(tmp_path / "kovac_home")}
+
+
+#: A made-up git identity for tests. Commits made in tests are never signed.
+TEST_GIT_NAME = "Example Tester"
+TEST_GIT_EMAIL = "tester@example.invalid"
+
+
+def sealed_git_env(folder: Path, *, identity: bool = True) -> dict[str, str]:
+    """Environment for git in tests: a private global config, no system config.
+
+    The machine's own git settings (identity, signing, hooks) never reach a test.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    config = folder / "gitconfig"
+    lines = ["[commit]", "\tgpgsign = false", "[tag]", "\tgpgsign = false", "[init]", "\tdefaultBranch = main"]
+    if identity:
+        lines += ["[user]", f"\tname = {TEST_GIT_NAME}", f"\temail = {TEST_GIT_EMAIL}"]
+    config.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(folder),
+        "GIT_CONFIG_GLOBAL": str(config),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "LANG": "C.UTF-8",
+    }
+    for name in ("SYSTEMROOT", "TEMP", "TMP", "USERPROFILE"):
+        if os.environ.get(name):
+            env[name] = os.environ[name]
+    return env
+
+
+@pytest.fixture
+def git_env(tmp_path: Path) -> dict[str, str]:
+    """A sealed git environment with a made-up identity and no signing."""
+    return sealed_git_env(tmp_path / "git_home")
+
+
+#: The commit trailer model used by the writing-command tests (a made-up value).
+TEST_TRAILER_MODEL = "Example Model 1"
+
+
+@pytest.fixture
+def env(tmp_path: Path) -> dict[str, str]:
+    """Everything a writing command needs: a sealed git, a kovac home holding a
+    made-up internal-marker list, a trailer model, and workspace and handover folders."""
+    from fakes import MADE_UP_MARKER
+
+    home = tmp_path / "kovac_home"
+    home.mkdir()
+    (home / "internal_markers.txt").write_text(f"# made up\n{MADE_UP_MARKER}\n", encoding="utf-8")
+    values = sealed_git_env(tmp_path / "git_home")
+    values.update({
+        "KOVAC_HOME": str(home),
+        "KOVAC_TRAILER_MODEL": TEST_TRAILER_MODEL,
+        "KOVAC_WORKSPACE": str(tmp_path / "workspace"),
+        "KOVAC_HANDOVER_DIR": str(tmp_path / "handovers"),
+    })
+    return values
 
 
 def _sha256(path: Path) -> str:
@@ -66,6 +127,7 @@ def _section(stats: dict, exitstatus: int) -> list[str]:
         f"{SECTION_PREFIX}{version}]",
         f"run at (UTC): {datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}",
         f"python {version} · pytest {pytest.__version__} · {platform.system()} {platform.machine()}",
+        f"pytest in results_K1.txt: {PYTEST_IN_K1_RESULTS} (3.11, 3.12 and 3.13); this run: {pytest.__version__}",
         f"live: {live}",
         f"bundled zip sha256: {_sha256(ZIP)}",
         f"brand_rules.toml sha256: {_sha256(RULES)}",

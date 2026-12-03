@@ -58,7 +58,7 @@ class BrandRules:
         self.initial_version: str = version["initial"]
         self.update_step: str = version["update_step"]
         self.stub_ceiling: str = version["stub_ceiling"]
-        # Not built yet. Used by update; loaded when present.
+        # update refuses a stub at or above this version (absent: the stub ceiling).
         self.update_refuses_from: str | None = version.get("update_refuses_from")
         self.accepted_origins: tuple[str, ...] = tuple(data["origins"]["accepted"])
         self._owners: dict[str, dict[str, str]] = data["owners"]
@@ -84,7 +84,10 @@ class BrandRules:
         if entry is None:
             raise error(
                 "rule_refused",
-                reason=f"The brand rules have no entry for Tier {tier}. Ask B before making this stub.",
+                reason=(
+                    f"The brand rules have no entry for Tier {tier}. "
+                    "A stub at this tier needs a brand-rules entry first."
+                ),
             )
         owner = self._owners[entry["owner"]]
         return TierEntry(tier, entry["owner"], owner["holder"], owner["author"], entry["suffix"])
@@ -96,7 +99,8 @@ class BrandRules:
                 "rule_refused",
                 reason=(
                     f"A {origin} tool is Strategos by the origin rule, so Tier {tier} "
-                    "(ShadowStrike) is not allowed. Use Tier 1 or 2, or ask B."
+                    "(ShadowStrike) is not allowed. Use Tier 1 or 2, or have the brand rules "
+                    "changed first."
                 ),
             )
 

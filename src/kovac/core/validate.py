@@ -15,10 +15,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from kovac.core.errors import ExitCode, error
-
-# Not built yet. The internal-only marker string is not known. While it is None
-# the marker checks (template files and recorded sentences) are not applied.
-INTERNAL_MARKER: str | None = None
+from kovac.core.markers import MarkerList
 
 TEMPLATE_TOKENS = ("PACKAGENAME", "DISPLAYNAME", "REPONAME", "ONELINER", "YEAR")
 _TOKEN_RE = re.compile(r"\b(" + "|".join(TEMPLATE_TOKENS) + r")\b")
@@ -152,7 +149,7 @@ def repo(raw: str) -> ValidationResult:
     return ValidationResult(value)
 
 
-def sentence(raw: str, tier_number: int, suffix: str) -> ValidationResult:
+def sentence(raw: str, tier_number: int, suffix: str, *, markers: MarkerList) -> ValidationResult:
     """A released tool's public sentence, exactly as published."""
     value = unicodedata.normalize("NFC", raw).strip()
     if not value:
@@ -161,8 +158,8 @@ def sentence(raw: str, tier_number: int, suffix: str) -> ValidationResult:
         return _bad("The sentence must be 3–200 characters.")
     if any(ch in '"\\' or unicodedata.category(ch) == "Cc" for ch in value):
         return _bad("The sentence cannot contain quotes, backslashes or control characters.")
-    # Not built yet. The internal-only marker check (and its message) is added
-    # once the marker's value is known. Nothing is checked while it is None.
+    if markers.hit(value):
+        return _bad("The sentence contains internal-only text that must not be published.")
     if not value.endswith(suffix):
         return _bad(f'A Tier {tier_number} sentence ends with "{suffix}". Check the published text.')
     return ValidationResult(value)
@@ -178,16 +175,18 @@ def parse_version(value: str) -> tuple[int, int, int] | None:
 
 def _stub_state_refusal(slug_value: str, current: str) -> ValidationResult:
     return _bad(
-        f"{slug_value} is at {current}. A stub at 0.1.0 or above needs R's ruling; "
+        f"{slug_value} is at {current}. A stub at 0.1.0 or above needs a separate ruling; "
         "kovac will not choose its next version.",
         ExitCode.STUB_STATE,
     )
 
 
-def version(raw: str, current: str, slug_value: str) -> ValidationResult:
+def version(
+    raw: str, current: str, slug_value: str, refuses_from: tuple[int, int, int] = STUB_CEILING
+) -> ValidationResult:
     """A new stub version: 0.0.N, numerically greater than ``current``."""
     current_parts = parse_version(current)
-    if current_parts is None or current_parts >= STUB_CEILING:
+    if current_parts is None or current_parts >= refuses_from:
         return _stub_state_refusal(slug_value, current)
     value = raw.strip()
     shape_error = "A stub version is 0.0.N with digits only (no a/b/rc/dev suffixes)."
@@ -206,10 +205,12 @@ def version(raw: str, current: str, slug_value: str) -> ValidationResult:
     return ValidationResult(value)
 
 
-def next_stub_version(current: str, slug_value: str) -> str:
+def next_stub_version(
+    current: str, slug_value: str, refuses_from: tuple[int, int, int] = STUB_CEILING
+) -> str:
     """The next 0.0.N after ``current`` (0.0.9 → 0.0.10)."""
     parts = parse_version(current)
-    if parts is None or parts >= STUB_CEILING:
+    if parts is None or parts >= refuses_from:
         result = _stub_state_refusal(slug_value, current)
         raise error("stub_state", reason=result.error)
     return f"0.0.{parts[2] + 1}"

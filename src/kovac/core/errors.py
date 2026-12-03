@@ -171,7 +171,7 @@ MESSAGES: dict[str, MessageSpec] = {
     ),
     "template_internal_marker": MessageSpec(
         ExitCode.TEMPLATE,
-        "Template file {file} contains internal-only text that must not be published.",
+        "{file} line {line} contains internal-only text that must not be published.",
     ),
     "template_drift": MessageSpec(
         ExitCode.TEMPLATE,
@@ -210,6 +210,16 @@ MESSAGES: dict[str, MessageSpec] = {
         'No stub "{slug}" found locally or at github.com/{org}/{repo}.',
         "Pass --path to a local clone, or --org if it lives elsewhere.",
     ),
+    "not_registered": MessageSpec(
+        ExitCode.STUB_NOT_FOUND,
+        "\"{slug}\" is not in kovac's registry.",
+        'Only stubs made with "kovac new" can be updated; adopting an existing stub is not built yet.',
+    ),
+    "record_not_registered": MessageSpec(
+        ExitCode.STUB_NOT_FOUND,
+        "\"{slug}\" is not in kovac's registry.",
+        'Only stubs made with "kovac new" can have a released sentence recorded.',
+    ),
     "target_exists": MessageSpec(
         ExitCode.LOCAL_CONFLICT,
         "{path} already exists and was not created by kovac.",
@@ -228,6 +238,11 @@ MESSAGES: dict[str, MessageSpec] = {
     "no_journal": MessageSpec(
         ExitCode.LOCAL_CONFLICT, 'No unfinished run to resume for "{slug}".'
     ),
+    "journal_corrupt": MessageSpec(
+        ExitCode.LOCAL_CONFLICT,
+        "The run journal {path} cannot be read ({reason}).",
+        "Delete it to start the run again from the beginning.",
+    ),
     "dirty_tree": MessageSpec(
         ExitCode.LOCAL_CONFLICT,
         "{path} has uncommitted changes.",
@@ -242,13 +257,29 @@ MESSAGES: dict[str, MessageSpec] = {
         ExitCode.LOCAL_CONFLICT,
         "Tag {tag} already exists and points to a different commit.",
     ),
+    "snapshot_exists": MessageSpec(
+        ExitCode.LOCAL_CONFLICT,
+        "The snapshot folder {path} already exists.",
+        "Re-run in a moment; kovac never writes into an earlier snapshot.",
+    ),
     "config_parse": MessageSpec(
         ExitCode.CONFIG, "Config file {path} is not valid TOML: {reason}."
     ),
     "trailer_unset": MessageSpec(
         ExitCode.CONFIG,
         "Commit trailer model is not configured.",
-        "Set trailer_model in {config_path} or KOVAC_TRAILER_MODEL.",
+        'Add this line to {config_path}: trailer_model = "<model name from your commit-trailer standard>"',
+    ),
+    "trailer_invalid": MessageSpec(
+        ExitCode.CONFIG,
+        "The commit trailer model is not usable: {reason}.",
+        "Set trailer_model in {config_path} or KOVAC_TRAILER_MODEL to one plain line.",
+    ),
+    "markers_missing": MessageSpec(
+        ExitCode.CONFIG,
+        "The internal-marker list {path} is missing or empty, so kovac cannot check "
+        "what it would publish.",
+        "Create it outside any repository, one string per line, then re-run.",
     ),
     "layout_unrecognised": MessageSpec(
         ExitCode.STUB_LAYOUT,

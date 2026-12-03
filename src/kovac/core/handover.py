@@ -1,0 +1,207 @@
+# © 2026 Strategos Pty Ltd. All rights reserved.
+# Aut Viam Inveniam Aut Faciam
+"""The handover guide: what a run did, how it checked it, and what is left.
+
+The guide is an internal file written outside the stub, never committed.
+It has a fixed layout: a header, "Done and verified" with evidence, every
+stub file with its SHA-256, the checks run, the steps left for the person
+in order with exact commands and gates, stop conditions, and what to report
+back. A token value never appears in it, and a line holding internal-only
+text is withheld.
+"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from kovac.core.errors import error
+from kovac.core.markers import MarkerList
+from kovac.core.models import RunStatus
+
+SYDNEY = "Australia/Sydney"
+REDACTED = "[redacted]"
+WITHHELD = "[line withheld: it contains internal-only text]"
+
+
+# --- time ------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class LocalTime:
+    moment: datetime.datetime
+    label: str
+
+    @property
+    def stamp(self) -> str:
+        """``YYYYMMDD-HHMMSS`` for file names."""
+        return self.moment.strftime("%Y%m%d-%H%M%S")
+
+    @property
+    def shown(self) -> str:
+        """``YYYY-MM-DD HH:MM {label}`` for the guide header."""
+        return f"{self.moment.strftime('%Y-%m-%d %H:%M')} {self.label}"
+
+
+def sydney_time(moment: datetime.datetime) -> LocalTime:
+    """Sydney time when the time-zone data is present; otherwise this machine's
+    local time, labelled with its UTC offset so it is never mistaken for Sydney."""
+    try:
+        return LocalTime(moment.astimezone(ZoneInfo(SYDNEY)), "Sydney time")
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        pass
+    local = moment.astimezone()
+    offset = local.strftime("%z")
+    return LocalTime(local, f"local time (UTC{offset[:3]}:{offset[3:]})")
+
+
+# --- the guide's content ---------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Done:
+    label: str
+    evidence: str
+
+
+@dataclass(frozen=True)
+class LeftStep:
+    title: str
+    why: str
+    commands: tuple[str, ...]
+    must_show: str
+    gate: str
+
+
+@dataclass
+class Handover:
+    command: str
+    status: RunStatus
+    display: str
+    slug: str
+    version: str
+    template_version: str
+    kovac_version: str
+    when: LocalTime
+    shell: str
+    done: list[Done] = field(default_factory=list)
+    files: list[tuple[str, str]] = field(default_factory=list)
+    checks: list[str] = field(default_factory=list)
+    left: list[LeftStep] = field(default_factory=list)
+    stops: list[str] = field(default_factory=list)
+    report_back: str = ""
+    no_files_note: str = "No stub files are on disk."
+
+
+def _cell(text: str) -> str:
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def render(guide: Handover) -> str:
+    """The guide as Markdown, in the fixed layout, ending with one newline."""
+    out = [
+        f"# {guide.display} stub — handover ({guide.command}, {guide.status})",
+        f"{guide.slug} · version {guide.version} · template {guide.template_version} · "
+        f"kovac {guide.kovac_version} · {guide.when.shown}",
+        "Internal only. Never commit this file.",
+        "",
+        "## Done and verified",
+        "| Step | Evidence |",
+        "|---|---|",
+    ]
+    out += [f"| {_cell(item.label)} | {_cell(item.evidence)} |" for item in guide.done]
+    if not guide.done:
+        out.append("| (none) | Nothing was done in this run. |")
+    out += ["", "## Files", "| File | SHA-256 |", "|---|---|"]
+    out += [f"| {_cell(name)} | {digest} |" for name, digest in guide.files]
+    if not guide.files:
+        out.append(f"| (none) | {_cell(guide.no_files_note)} |")
+    out += ["", "## Checks run"]
+    out += [f"- {line}" for line in guide.checks]
+    out += ["", "## Left for you, in order"]
+    if not guide.left:
+        out.append("Nothing. Every step is done.")
+    for number, step in enumerate(guide.left, start=1):
+        out += [
+            f"### {number}. {step.title}",
+            step.why,
+            f"```{guide.shell}",
+            *step.commands,
+            "```",
+            f"Must show: {step.must_show}",
+            f"Gate: {step.gate}",
+            "",
+        ]
+    if guide.left:
+        out.pop()
+    out += ["", "## Stop conditions"]
+    out += [f"- {line}" for line in guide.stops]
+    out += ["", "## Report back", guide.report_back]
+    return "\n".join(out).rstrip("\n") + "\n"
+
+
+def scrub(text: str, secrets: Iterable[str], markers: MarkerList) -> str:
+    """Replace any secret value, and withhold any line holding internal-only text."""
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, REDACTED)
+    lines = [WITHHELD if markers.hit(line) else line for line in text.split("\n")]
+    return "\n".join(lines)
+
+
+# --- files and paths -------------------------------------------------------------------
+
+def file_hashes(stub: Path) -> list[tuple[str, str]]:
+    """Every file under ``stub`` except ``.git/``, sorted, with ``/`` separators."""
+    rows = []
+    for path in stub.rglob("*"):
+        rel = path.relative_to(stub)
+        if rel.parts and rel.parts[0] == ".git":
+            continue
+        if path.is_file():
+            rows.append((rel.as_posix(), hashlib.sha256(path.read_bytes()).hexdigest()))
+    return sorted(rows)
+
+
+def check_outside(handover_dir: Path, stub: Path) -> None:
+    """Refuse a handover folder that is the stub folder or inside it (exit 13)."""
+    folder = handover_dir.resolve()
+    tree = stub.resolve()
+    if folder == tree or folder.is_relative_to(tree):
+        raise error("handover_in_repo", path=handover_dir)
+
+
+def guide_path(handover_dir: Path, slug: str, command: str, when: LocalTime) -> Path:
+    path = handover_dir / f"{slug}.{command}.{when.stamp}.md"
+    number = 2
+    while path.exists():
+        path = handover_dir / f"{slug}.{command}.{when.stamp}-{number}.md"
+        number += 1
+    return path
+
+
+def write(path: Path, text: str) -> str | None:
+    """Write the guide. Returns None, or the reason it could not be written."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+    except OSError as exc:
+        return exc.strerror or type(exc).__name__
+    return None
+
+
+# --- shell commands --------------------------------------------------------------------
+
+def quote(shell: str, text: str) -> str:
+    """Quote one argument for the person's shell."""
+    if shell == "powershell":
+        return "'" + text.replace("'", "''") + "'"
+    return "'" + text.replace("'", "'\\''") + "'"
+
+
+def temp_dir_command(shell: str) -> str:
+    return "cd $env:TEMP" if shell == "powershell" else 'cd "${TMPDIR:-/tmp}"'
+

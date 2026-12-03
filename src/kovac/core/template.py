@@ -18,9 +18,9 @@ from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
 
-from kovac.core import validate
 from kovac.core.config import DEFAULT_ORG
 from kovac.core.errors import error
+from kovac.core.markers import MarkerList
 from kovac.core.models import StubSpec
 from kovac.core.rules import BrandRules
 
@@ -158,19 +158,15 @@ class TemplateSource:
             return cls.from_zip(path)
         raise error("template_not_found", path=path)
 
-    def check_required(self) -> None:
+    def check_required(self, markers: MarkerList) -> None:
+        """Required files present, no unknown file, and no internal-only text in any file."""
         for name in REQUIRED_FILES:
             if name not in self.members:
                 raise error("template_invalid", path=self.origin, file=name)
         unknown = sorted(set(self.members) - set(REQUIRED_FILES) - {GUIDE})
         if unknown:
             raise error("template_output", reason=f"the template has files kovac does not render: {', '.join(unknown)}")
-        # Not built yet. The internal-only marker check applies here once the
-        # marker is known.
-        if validate.INTERNAL_MARKER is not None:
-            for name, data in self.members.items():
-                if validate.INTERNAL_MARKER.encode("utf-8") in data:
-                    raise error("template_internal_marker", file=name)
+        check_internal_text(self.members, markers)
 
     def _text(self, name: str) -> str:
         try:
@@ -178,9 +174,9 @@ class TemplateSource:
         except UnicodeDecodeError as exc:
             raise error("template_output", reason=f"{name} is not UTF-8 text") from exc
 
-    def render(self, spec: StubSpec, rules: BrandRules, dest: Path) -> RenderResult:
+    def render(self, spec: StubSpec, rules: BrandRules, dest: Path, markers: MarkerList) -> RenderResult:
         """Write the six stub files for ``spec`` into ``dest`` (new or empty)."""
-        self.check_required()
+        self.check_required(markers)
         rules.check_origin_tier(spec.origin, spec.tier)
         entry = rules.tier(spec.tier)
         mode = str(spec.public_text)
@@ -243,6 +239,7 @@ class TemplateSource:
             output[name] = self.members[name]
 
         self._post_check(output, spec, rules, public_line, entry.author, entry.owner)
+        check_internal_text(output, markers)
         return RenderResult(_write(output, dest), warnings)
 
     @staticmethod
@@ -277,6 +274,15 @@ class TemplateSource:
         for label, (found, wanted) in checks.items():
             if found != wanted:
                 raise error("template_output", reason=f"pyproject.toml {label} is {found!r}, expected {wanted!r}")
+
+
+def check_internal_text(files_by_name: dict[str, bytes], markers: MarkerList) -> None:
+    """Refuse (exit 10) if any file holds internal-only text. Names the file and line only."""
+    for name in sorted(files_by_name):
+        text = files_by_name[name].decode("utf-8", errors="replace")
+        line = markers.first_hit_line(text)
+        if line is not None:
+            raise error("template_internal_marker", file=name, line=line)
 
 
 def _write(output: dict[str, bytes], dest: Path) -> list[Path]:

@@ -1,17 +1,19 @@
 # © 2026 Strategos Pty Ltd. All rights reserved.
 # Aut Viam Inveniam Aut Faciam
-"""Read-only GitHub lookups: owner type, repository, and whether it is empty.
+"""GitHub calls: owner type, repository and whether it is empty; and, in a
+``--full`` run only, creating the repository and its "pypi" environment.
 
-Not built yet: the calls that create a repository or an environment.
 The token is held in memory only and never logged.
 """
 
 from __future__ import annotations
 
 import datetime
+import json
 import time
 import urllib.parse
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from kovac.core.errors import KovacError, error
 from kovac.core.http import HttpClient, HttpResponse, TransportError
@@ -20,6 +22,15 @@ from kovac.core.models import GitHubState, GitHubStatus
 API = "https://api.github.com"
 API_VERSION = "2022-11-28"
 RETRY_DELAY = 2.0
+ENVIRONMENT = "pypi"
+
+
+@dataclass(frozen=True)
+class CreatedRepo:
+    html_url: str
+    clone_url: str
+    existed_empty: bool = False
+    """True when the name was already taken by an empty repository (left as it was)."""
 
 
 def _q(part: str) -> str:
@@ -66,12 +77,19 @@ class GitHubClient:
             "User-Agent": self.user_agent,
         }
 
-    def _get(self, path: str, owner: str, action: str) -> HttpResponse:
-        """GET with the shared error mapping; returns any other status to the caller."""
+    def _send(
+        self, method: str, path: str, owner: str, action: str, body: object | None = None
+    ) -> HttpResponse:
+        """One call with the shared error mapping; returns any other status to the caller."""
         url = API + path
+        headers = self._headers()
+        data = None
+        if body is not None:
+            data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            headers["Content-Type"] = "application/json; charset=utf-8"
         for attempt in (1, 2):
             try:
-                response = self.http.request("GET", url, self._headers(), follow_redirects=False)
+                response = self.http.request(method, url, headers, data, follow_redirects=False)
             except TransportError as exc:
                 raise error("github_network", reason=exc.reason) from exc
             status = response.status
@@ -88,6 +106,9 @@ class GitHubClient:
                 raise error("github_server", status=status, action=action)
             return response
         raise AssertionError("unreachable")
+
+    def _get(self, path: str, owner: str, action: str) -> HttpResponse:
+        return self._send("GET", path, owner, action)
 
     def _unexpected(self, response: HttpResponse, action: str) -> KovacError:
         return error("github_unexpected", status=response.status, action=action, gh_message=_gh_message(response))
@@ -146,3 +167,97 @@ class GitHubClient:
             return GitHubStatus(GitHubState.EXISTS_EMPTY if empty else GitHubState.EXISTS, url)
         except KovacError as exc:
             return GitHubStatus(GitHubState.UNKNOWN, reason=exc.message, exit_code=int(exc.exit_code))
+
+    # --- writing (used only in a --full run) ---------------------------------------------
+
+    def token_login(self) -> str:
+        """The login of the token's own user."""
+        action = "token identity lookup"
+        response = self._get("/user", "", action)
+        if response.status != 200:
+            raise self._unexpected(response, action)
+        try:
+            login = response.json().get("login")
+        except (ValueError, AttributeError, UnicodeDecodeError):
+            login = None
+        if not isinstance(login, str) or not login:
+            raise self._unexpected(response, action)
+        return login
+
+    def create_repo(self, owner: str, repo: str, description: str) -> CreatedRepo:
+        """Create a public, empty repository. Never deletes or changes an existing one.
+
+        For a user account, the token must belong to that user. If the name is
+        taken, an empty repository is reported back; a non-empty one is exit 5.
+        """
+        action = "repository creation"
+        if self.owner_type(owner) == "User":
+            login = self.token_login()
+            if login.casefold() != owner.casefold():
+                raise error("cannot_create_for_other_user", org=owner, login=login)
+            path = "/user/repos"
+        else:
+            path = f"/orgs/{_q(owner)}/repos"
+        body = {
+            "name": repo,
+            "description": description,
+            "private": False,
+            "has_issues": True,
+            "has_projects": False,
+            "has_wiki": False,
+            "auto_init": False,
+        }
+        response = self._send("POST", path, owner, action, body)
+        fallback = CreatedRepo(f"https://github.com/{owner}/{repo}", clone_url(owner, repo))
+        if response.status == 201:
+            try:
+                data = response.json()
+            except (ValueError, UnicodeDecodeError):
+                data = {}
+            if not isinstance(data, dict):
+                data = {}
+            return CreatedRepo(
+                str(data.get("html_url") or fallback.html_url),
+                str(data.get("clone_url") or fallback.clone_url),
+            )
+        if response.status == 422:
+            exists, url, renamed = self.repo_exists(owner, repo)
+            if renamed:
+                raise error("github_repo_renamed", org=owner, repo=repo)
+            if exists and self.repo_is_empty(owner, repo):
+                return CreatedRepo(url or fallback.html_url, fallback.clone_url, existed_empty=True)
+            if exists:
+                raise error("github_repo_exists", org=owner, repo=repo)
+        if response.status == 404:
+            raise error("github_forbidden", action=action, org=owner, gh_message=_gh_message(response))
+        raise self._unexpected(response, action)
+
+    def has_environment(self, owner: str, repo: str, name: str = ENVIRONMENT) -> bool:
+        action = "environment lookup"
+        response = self._get(f"/repos/{_q(owner)}/{_q(repo)}/environments/{_q(name)}", owner, action)
+        if response.status == 200:
+            return True
+        if response.status == 404:
+            return False
+        raise self._unexpected(response, action)
+
+    def ensure_environment(self, owner: str, repo: str, name: str = ENVIRONMENT) -> str | None:
+        """Create (or keep) the environment. Returns None, or why it could not be made.
+
+        Never fatal: the caller warns and lists it for the person to do by hand.
+        """
+        action = "environment creation"
+        try:
+            response = self._send(
+                "PUT", f"/repos/{_q(owner)}/{_q(repo)}/environments/{_q(name)}", owner, action, {}
+            )
+        except KovacError as exc:
+            return exc.message
+        if response.status == 200:
+            return None
+        message = _gh_message(response)
+        return f"HTTP {response.status}" + (f": {message}" if message else "")
+
+
+def clone_url(owner: str, repo: str) -> str:
+    return f"https://github.com/{owner}/{repo}.git"

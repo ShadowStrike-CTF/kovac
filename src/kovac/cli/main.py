@@ -1,9 +1,6 @@
 # © 2026 Strategos Pty Ltd. All rights reserved.
 # Aut Viam Inveniam Aut Faciam
-"""Command line: argument parsing, dispatch and exit codes.
-
-Not built yet: the commands that write a stub (new, update, record-text).
-"""
+"""Command line: argument parsing, dispatch and exit codes."""
 
 from __future__ import annotations
 
@@ -17,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TextIO
 
 from kovac import __version__
+from kovac.cli.wizard import TerminalPrompter, TerminalReporter
 from kovac.cli.render import (
     Terminal,
     check_json,
@@ -29,12 +27,18 @@ from kovac.cli.render import (
 from kovac.core import validate
 from kovac.core.config import load_config
 from kovac.core.errors import ExitCode, KovacError, error
+from kovac.core.git import GitRunner
 from kovac.core.github import GitHubClient
 from kovac.core.http import HttpClient, UrllibClient
+from kovac.core.markers import load_markers
 from kovac.core.models import GitHubState, GitHubStatus, PyPIState
+from kovac.core.new import NewDeps, NewOptions, NewRun, check_trailer_model
 from kovac.core.pypi import PyPIClient
+from kovac.core.record_text import RecordOptions, run_record_text
 from kovac.core.registry import Registry, record_to_dict
 from kovac.core.rules import load_rules
+from kovac.core.update import UpdateDeps, UpdateOptions, UpdateRun
+from kovac.core.workflow import Context, utc_now
 
 USER_AGENT = f"kovac/{__version__}"
 
@@ -91,7 +95,69 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     check.add_argument("-r", "--repo", help="GitHub repository name to check (default: SLUG).")
     check.add_argument("--org", help="GitHub owner for the repository check.")
     check.add_argument("--json", action="store_true", help="Machine-readable output.")
-    parser.set_defaults(_commands={"version": version, "list": listing, "check": check})
+
+    new = commands.add_parser("new", help="Make a new stub (prepared locally unless --full).")
+    _add_global_options(new, top_level=False)
+    new.add_argument("slug", metavar="SLUG", nargs="?", help="PyPI package name (asked if omitted).")
+    new.add_argument("-d", "--display", help="Display name; diacritics allowed.")
+    new.add_argument("-t", "--tier", help="Tier 1-4; sets the owner and the attribution suffix.")
+    new.add_argument("-g", "--origin", help="Origin, as listed in the brand rules.")
+    new.add_argument("-x", "--text", choices=("reserved", "walled"), help="Public-text mode (default: walled).")
+    new.add_argument("-f", "--family", help="Free grouping label; recorded only.")
+    new.add_argument("--rules", help="Brand rules file (default: the bundled one).")
+    new.add_argument("-r", "--repo", help="GitHub repository name (default: SLUG).")
+    new.add_argument("--org", help="GitHub owner (organisation or user).")
+    new.add_argument("-T", "--template", help="Template folder or .zip (default: the bundled one).")
+    new.add_argument("-w", "--workspace", help="Folder the stub is made in, as WORKSPACE/REPO.")
+    new.add_argument("--force", action="store_true", help="Continue even if PyPI reports the name taken or unknown.")
+    new.add_argument("-y", "--yes", action="store_true", help="Answer yes to every confirmation.")
+    new.add_argument("--no-input", action="store_true", help="Never ask; a missing field stops the run.")
+    new.add_argument("--no-tag", action="store_true", help="Do not tag (the run ends PARTIAL).")
+    new.add_argument("--resume", action="store_true", help="Continue the unfinished run for SLUG.")
+    new.add_argument("-n", "--dry-run", action="store_true", help="Check and plan only; write nothing but the handover guide.")
+    mode = new.add_mutually_exclusive_group()
+    mode.add_argument("--prepare-only", action="store_true", help="Make and check the stub locally only (the default).")
+    mode.add_argument("--full", action="store_true", help="Also create the repository, push and tag, for this run.")
+    new.add_argument("--handover-dir", help="Folder for the handover guide; must be outside the stub.")
+
+    update = commands.add_parser("update", help="Change a stub's display name, public text or version.")
+    _add_global_options(update, top_level=False)
+    update.add_argument("slug", metavar="SLUG", help="Stub to update.")
+    update.add_argument("-d", "--display", help="New display name.")
+    update.add_argument("-x", "--text", choices=("walled", "reserved"), help="New public-text mode (only reserved → walled).")
+    versions = update.add_mutually_exclusive_group()
+    versions.add_argument("-b", "--bump-version", nargs="?", const="patch", choices=("patch",),
+                          help="Step to the next 0.0.N (the default for any change).")
+    versions.add_argument("--set-version", metavar="X.Y.Z", help="The new version, 0.0.N above the current one.")
+    update.add_argument("-p", "--path", help="Local clone to use.")
+    update.add_argument("--org", help="GitHub owner used when cloning.")
+    update.add_argument("-w", "--workspace", help="Where to clone if there is no local copy.")
+    update.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmations (never to the tag push).")
+    update.add_argument("--no-input", action="store_true", help="Never ask; with no change flag the run stops.")
+    update.add_argument("--no-tag", action="store_true", help="Commit the change but make no tag.")
+    update.add_argument("--resume", action="store_true", help="Continue the unfinished update for SLUG.")
+    update.add_argument("-n", "--dry-run", action="store_true", help="Show the change; write nothing.")
+    update_mode = update.add_mutually_exclusive_group()
+    update_mode.add_argument("--prepare-only", action="store_true", help="Change, check and commit locally only (the default).")
+    update_mode.add_argument("--full", action="store_true", help="Also push the commit, and the tag once you type it.")
+
+    record = commands.add_parser(
+        "record-text", help="Record a released tool's public sentence (registry only)."
+    )
+    _add_global_options(record, top_level=False)
+    record.add_argument("slug", metavar="SLUG", help="Stub whose sentence is recorded.")
+    record.add_argument("-s", "--sentence", help="The public sentence exactly as published, suffix included.")
+    record.add_argument("--confirm-released", action="store_true", help="Confirm that this tool is recorded as released.")
+    record.add_argument("-y", "--yes", action="store_true", help="Answer yes to the final confirmation.")
+    record.add_argument("--no-input", action="store_true", help="Never ask; a missing value stops the run.")
+    record.add_argument("-n", "--dry-run", action="store_true", help="Show the registry change; write nothing.")
+
+    parser.set_defaults(
+        _commands={
+            "version": version, "list": listing, "check": check, "new": new, "update": update,
+            "record-text": record,
+        }
+    )
     return parser
 
 
@@ -124,7 +190,9 @@ def _cmd_list(args, term: Terminal, env, http, parser: argparse.ArgumentParser) 
         if args.json:
             term.line("[]")
         else:
-            term.line(f"No stubs recorded in {registry.path}.")
+            term.line('No stubs recorded yet. Make one with "kovac new".')
+            if args.verbose:
+                term.line(f"Registry: {registry.path}")
         return ExitCode.OK
     shown = [
         r for r in records
@@ -154,6 +222,23 @@ def _check_exit_code(pypi_state: PyPIState, github: GitHubStatus) -> int:
     return ExitCode.OK
 
 
+def _check_reason(code: int, pypi_state: PyPIState, github: GitHubStatus) -> str:
+    """Why ``check`` exits non-zero, for its last human-readable line."""
+    if code == ExitCode.PYPI_TAKEN:
+        return "taken on PyPI"
+    if code == ExitCode.GITHUB_REPO_EXISTS:
+        return "GitHub repository exists"
+    if code == ExitCode.GITHUB_AUTH:
+        return "GitHub rejected the token"
+    if code == ExitCode.GITHUB_API:
+        return "GitHub API error"
+    pypi_down = pypi_state == PyPIState.UNKNOWN
+    github_down = github.state == GitHubState.UNKNOWN
+    if pypi_down and github_down:
+        return "could not reach PyPI or GitHub"
+    return "could not reach PyPI" if pypi_down else "could not reach GitHub"
+
+
 def _cmd_check(args, term: Terminal, env, http: HttpClient) -> int:
     slug_result = validate.slug(args.slug)
     slug = validate.require(slug_result, "Package name")
@@ -177,13 +262,148 @@ def _cmd_check(args, term: Terminal, env, http: HttpClient) -> int:
         pypi_status = pypi_client.check(slug)
         github_status = GitHubStatus(GitHubState.NOT_CHECKED)
 
+    code = _check_exit_code(pypi_status.state, github_status)
     if args.json:
         term.line(json.dumps(check_json(slug, pypi_status, github_status), indent=2, ensure_ascii=False))
-    else:
-        for text in pypi_lines(pypi_status):
-            term.line(text)
-        term.line(github_line(github_status, org, repo))
-    return _check_exit_code(pypi_status.state, github_status)
+        return code
+    for text in pypi_lines(pypi_status):
+        term.line(text)
+    term.line(github_line(github_status, org, repo))
+    if github_status.state == GitHubState.NOT_CHECKED:
+        term.line(f"  To check GitHub too, set GITHUB_TOKEN to a fine-grained token with read access to {org}.")
+    if code != ExitCode.OK:
+        term.line(f"Result: {_check_reason(code, pypi_status.state, github_status)} (exit {int(code)})")
+    return code
+
+
+def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) -> int:
+    if args.resume and not args.slug:
+        parser.error("the following arguments are required with --resume: SLUG")
+    config = load_config(env)
+    for message in config.warnings:
+        term.warning(message)
+    markers = load_markers(config.home)
+    trailer = check_trailer_model(config.get("trailer_model"), markers, config.path)
+    observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
+    git = GitRunner(env, observer=observer)
+    git.check_version()
+    git.check_identity()
+    rules = load_rules(config.get_path("rules_file", args.rules))
+    for message in rules.warnings:
+        term.warning(message)
+    if args.origin is not None and args.origin not in rules.accepted_origins:
+        parser.error(
+            f"argument --origin/-g: invalid choice: {args.origin!r} "
+            f"(choose from {', '.join(rules.accepted_origins)})"
+        )
+    token = env.get("GITHUB_TOKEN", "")
+    org = config.get("github_org", args.org) or ""
+    full = args.full or (config.get("run_mode") == "full" and not args.prepare_only)
+    opts = NewOptions(
+        slug=args.slug, display=args.display, tier=args.tier, origin=args.origin, text=args.text,
+        family=args.family, repo=args.repo, org=org,
+        workspace=config.get_path("workspace", args.workspace),
+        handover_dir=config.get_path("handover_dir", args.handover_dir),
+        template=config.get_path("template_dir", args.template),
+        force=args.force, yes=args.yes, no_input=args.no_input, no_tag=args.no_tag,
+        resume=args.resume, dry_run=args.dry_run, full=full,
+    )
+    ctx = Context(
+        config=config, rules=rules, http=http, git=git, registry=Registry.at_home(config.home),
+        markers=markers, reporter=TerminalReporter(term),
+        prompter=extras.get("prompter") or TerminalPrompter(term.out, extras.get("stdin")),
+        env=env, clock=extras.get("clock") or utc_now,
+    )
+    deps = NewDeps(
+        pypi=PyPIClient(http, USER_AGENT),
+        github=GitHubClient(http, token, USER_AGENT) if token else None,
+        trailer_model=trailer,
+        remote_url=extras.get("remote_url"),
+    )
+    if extras.get("sdist_builder") is not None:
+        deps.sdist_builder = extras["sdist_builder"]
+    run = NewRun(opts, ctx, deps)
+    run.preflight()
+    return _print_outcome(term, run.run())
+
+
+def _writing_preflight(args, term: Terminal, env):
+    """What every writing command checks first: config, the marker list."""
+    config = load_config(env)
+    for message in config.warnings:
+        term.warning(message)
+    return config, load_markers(config.home)
+
+
+def _print_outcome(term: Terminal, outcome) -> int:
+    if outcome.error is not None:
+        term.error(outcome.error)
+        for line in outcome.progress:
+            term.note(line)
+    for line in outcome.lines:
+        term.line(line)
+    if outcome.guide_path is not None:
+        handover_line = f"  Handover: {outcome.guide_path}"
+        if outcome.error is not None:
+            term.note(handover_line)
+        else:
+            term.line(handover_line)
+    elif outcome.guide_text:
+        term.warning(
+            f"Could not write the handover guide ({outcome.guide_unwritten}). It is printed below "
+            "— save it before closing this window."
+        )
+        term.out.write(outcome.guide_text)
+    return outcome.exit_code
+
+
+def _cmd_update(args, term: Terminal, env, http: HttpClient, extras: dict) -> int:
+    config, markers = _writing_preflight(args, term, env)
+    trailer = check_trailer_model(config.get("trailer_model"), markers, config.path)
+    observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
+    git = GitRunner(env, observer=observer)
+    git.check_version()
+    git.check_identity()
+    rules = load_rules(config.get_path("rules_file"))
+    for message in rules.warnings:
+        term.warning(message)
+    full = args.full or (config.get("run_mode") == "full" and not args.prepare_only)
+    opts = UpdateOptions(
+        slug=args.slug, display=args.display, text=args.text, bump=args.bump_version,
+        set_version=args.set_version,
+        path=config.get_path("workspace", args.path) if args.path else None,
+        org=args.org, workspace=config.get_path("workspace", args.workspace),
+        handover_dir=config.get_path("handover_dir"),
+        yes=args.yes, no_input=args.no_input, no_tag=args.no_tag, resume=args.resume,
+        dry_run=args.dry_run, full=full,
+    )
+    ctx = Context(
+        config=config, rules=rules, http=http, git=git, registry=Registry.at_home(config.home),
+        markers=markers, reporter=TerminalReporter(term),
+        prompter=extras.get("prompter") or TerminalPrompter(term.out, extras.get("stdin")),
+        env=env, clock=extras.get("clock") or utc_now,
+    )
+    deps = UpdateDeps(trailer_model=trailer, clone_url=extras.get("clone_url"))
+    return _print_outcome(term, UpdateRun(opts, ctx, deps).run())
+
+
+def _cmd_record_text(args, term: Terminal, env, extras: dict) -> int:
+    config, markers = _writing_preflight(args, term, env)
+    rules = load_rules(config.get_path("rules_file"))
+    for message in rules.warnings:
+        term.warning(message)
+    opts = RecordOptions(
+        slug=args.slug, sentence=args.sentence, confirm_released=args.confirm_released, yes=args.yes,
+        no_input=args.no_input, dry_run=args.dry_run, handover_dir=config.get_path("handover_dir"),
+    )
+    # No git runner and no HTTP client: this command touches the registry only.
+    ctx = Context(
+        config=config, rules=rules, http=None, git=None, registry=Registry.at_home(config.home),
+        markers=markers, reporter=TerminalReporter(term),
+        prompter=extras.get("prompter") or TerminalPrompter(term.out, extras.get("stdin")),
+        env=env, clock=extras.get("clock") or utc_now,
+    )
+    return _print_outcome(term, run_record_text(opts, ctx))
 
 
 # --- entry point ---------------------------------------------------------------------
@@ -195,7 +415,10 @@ def main(
     http: HttpClient | None = None,
     out: TextIO | None = None,
     err: TextIO | None = None,
+    **extras,
 ) -> int:
+    """Run kovac. ``extras`` lets tests supply a prompter, stdin, clock, sdist
+    builder or push remote; a normal run passes none."""
     real_streams = out is None and err is None
     out = sys.stdout if out is None else out
     err = sys.stderr if err is None else err
@@ -226,6 +449,12 @@ def main(
             return _cmd_version(args, term, env, http)
         if args.command == "list":
             return _cmd_list(args, term, env, http, args._commands["list"])
+        if args.command == "new":
+            return _cmd_new(args, term, env, http, args._commands["new"], extras)
+        if args.command == "update":
+            return _cmd_update(args, term, env, http, extras)
+        if args.command == "record-text":
+            return _cmd_record_text(args, term, env, extras)
         return _cmd_check(args, term, env, http)
     except SystemExit as exc:
         return int(exc.code or 0)
