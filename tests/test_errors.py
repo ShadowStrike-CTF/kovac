@@ -43,7 +43,7 @@ EXPECTED_KEYS = {
     "template_internal_marker": 10, "registry_corrupt": 11, "registry_newer": 11,
     "registry_write": 11, "stub_not_found": 12, "target_exists": 13,
     "already_registered": 13, "journal_exists": 13, "no_journal": 13, "journal_corrupt": 13, "dirty_tree": 13,
-    "diverged": 13, "tag_conflict": 13, "config_parse": 14, "trailer_unset": 14, "markers_missing": 14,
+    "diverged": 13, "tag_conflict": 13, "config_parse": 14, "trailer_unset": 14, "trailer_invalid": 14, "markers_missing": 14,
     "layout_unrecognised": 15, "layout_disagree": 15, "handover_in_repo": 13,
     "aborted": 130, "internal": 1,
     # Messages the table leaves unwritten, worded for this build.

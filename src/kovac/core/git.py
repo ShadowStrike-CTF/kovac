@@ -15,7 +15,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -49,7 +49,10 @@ def _last_line(text: str) -> str:
 class GitRunner:
     """Runs git for kovac. Build one per run from the run's environment."""
 
-    def __init__(self, env: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self, env: Mapping[str, str] | None = None, observer: Callable[[str], None] | None = None
+    ) -> None:
+        self.observer = observer
         base = dict(os.environ if env is None else env)
         # Never wait for a password or an editor that nobody can see.
         base["GIT_TERMINAL_PROMPT"] = "0"
@@ -69,6 +72,8 @@ class GitRunner:
         check: bool = True,
         hint: str = DEFAULT_HINT,
     ) -> GitResult:
+        if self.observer is not None:
+            self.observer("git " + " ".join(args))
         completed = subprocess.run(
             [self.executable, *args],
             cwd=None if cwd is None else str(cwd),

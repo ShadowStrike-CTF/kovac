@@ -97,12 +97,15 @@ StepCheck = Callable[["Workflow"], bool]
 
 @dataclass
 class Step:
-    """One step. ``run`` returns the data to keep; ``is_done`` re-checks real state."""
+    """One step. ``run`` returns the data to keep; ``is_done`` re-checks real state;
+    ``wanted`` (if given) may leave the step not started, for example a tag the
+    person chose not to push yet."""
 
     name: str
     label: str
     run: StepRun
     is_done: StepCheck | None = None
+    wanted: StepCheck | None = None
 
 
 @dataclass
@@ -132,6 +135,8 @@ class Workflow:
     def run(self) -> None:
         """Run every step in order. A failure is recorded, then raised again."""
         for step, record in zip(self.steps, self.records):
+            if step.wanted is not None and not step.wanted(self):
+                continue
             if self._already_done(step):
                 record.mark = Mark.SKIPPED
                 self.ctx.reporter.step(record.mark, step_line(record.mark, step.label))

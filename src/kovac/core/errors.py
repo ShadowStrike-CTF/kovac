@@ -255,6 +255,11 @@ MESSAGES: dict[str, MessageSpec] = {
         "Commit trailer model is not configured.",
         "Set trailer_model in {config_path} or KOVAC_TRAILER_MODEL.",
     ),
+    "trailer_invalid": MessageSpec(
+        ExitCode.CONFIG,
+        "The commit trailer model is not usable: {reason}.",
+        "Set trailer_model in {config_path} or KOVAC_TRAILER_MODEL to one plain line.",
+    ),
     "markers_missing": MessageSpec(
         ExitCode.CONFIG,
         "The internal-marker list {path} is missing or empty, so kovac cannot check "

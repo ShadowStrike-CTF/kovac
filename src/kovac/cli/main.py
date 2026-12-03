@@ -1,9 +1,6 @@
 # © 2026 Strategos Pty Ltd. All rights reserved.
 # Aut Viam Inveniam Aut Faciam
-"""Command line: argument parsing, dispatch and exit codes.
-
-Not built yet: the commands that write a stub (new, update, record-text).
-"""
+"""Command line: argument parsing, dispatch and exit codes."""
 
 from __future__ import annotations
 
@@ -17,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TextIO
 
 from kovac import __version__
+from kovac.cli.wizard import TerminalPrompter, TerminalReporter
 from kovac.cli.render import (
     Terminal,
     check_json,
@@ -29,12 +27,16 @@ from kovac.cli.render import (
 from kovac.core import validate
 from kovac.core.config import load_config
 from kovac.core.errors import ExitCode, KovacError, error
+from kovac.core.git import GitRunner
 from kovac.core.github import GitHubClient
 from kovac.core.http import HttpClient, UrllibClient
+from kovac.core.markers import load_markers
 from kovac.core.models import GitHubState, GitHubStatus, PyPIState
+from kovac.core.new import NewDeps, NewOptions, NewRun, check_trailer_model
 from kovac.core.pypi import PyPIClient
 from kovac.core.registry import Registry, record_to_dict
 from kovac.core.rules import load_rules
+from kovac.core.workflow import Context, utc_now
 
 USER_AGENT = f"kovac/{__version__}"
 
@@ -91,7 +93,32 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     check.add_argument("-r", "--repo", help="GitHub repository name to check (default: SLUG).")
     check.add_argument("--org", help="GitHub owner for the repository check.")
     check.add_argument("--json", action="store_true", help="Machine-readable output.")
-    parser.set_defaults(_commands={"version": version, "list": listing, "check": check})
+
+    new = commands.add_parser("new", help="Make a new stub (prepared locally unless --full).")
+    _add_global_options(new, top_level=False)
+    new.add_argument("slug", metavar="SLUG", nargs="?", help="PyPI package name (asked if omitted).")
+    new.add_argument("-d", "--display", help="Display name; diacritics allowed.")
+    new.add_argument("-t", "--tier", help="Tier 1-4; sets the owner and the attribution suffix.")
+    new.add_argument("-g", "--origin", help="Origin, as listed in the brand rules.")
+    new.add_argument("-x", "--text", choices=("reserved", "walled"), help="Public-text mode (default: walled).")
+    new.add_argument("-f", "--family", help="Free grouping label; recorded only.")
+    new.add_argument("--rules", help="Brand rules file (default: the bundled one).")
+    new.add_argument("-r", "--repo", help="GitHub repository name (default: SLUG).")
+    new.add_argument("--org", help="GitHub owner (organisation or user).")
+    new.add_argument("-T", "--template", help="Template folder or .zip (default: the bundled one).")
+    new.add_argument("-w", "--workspace", help="Folder the stub is made in, as WORKSPACE/REPO.")
+    new.add_argument("--force", action="store_true", help="Continue even if PyPI reports the name taken or unknown.")
+    new.add_argument("-y", "--yes", action="store_true", help="Answer yes to every confirmation.")
+    new.add_argument("--no-input", action="store_true", help="Never ask; a missing field stops the run.")
+    new.add_argument("--no-tag", action="store_true", help="Do not tag (the run ends PARTIAL).")
+    new.add_argument("--resume", action="store_true", help="Continue the unfinished run for SLUG.")
+    new.add_argument("-n", "--dry-run", action="store_true", help="Check and plan only; write nothing but the handover guide.")
+    mode = new.add_mutually_exclusive_group()
+    mode.add_argument("--prepare-only", action="store_true", help="Make and check the stub locally only (the default).")
+    mode.add_argument("--full", action="store_true", help="Also create the repository, push and tag, for this run.")
+    new.add_argument("--handover-dir", help="Folder for the handover guide; must be outside the stub.")
+
+    parser.set_defaults(_commands={"version": version, "list": listing, "check": check, "new": new})
     return parser
 
 
@@ -210,6 +237,76 @@ def _cmd_check(args, term: Terminal, env, http: HttpClient) -> int:
     return code
 
 
+def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) -> int:
+    if args.resume and not args.slug:
+        parser.error("the following arguments are required with --resume: SLUG")
+    config = load_config(env)
+    for message in config.warnings:
+        term.warning(message)
+    markers = load_markers(config.home)
+    trailer = check_trailer_model(config.get("trailer_model"), markers, config.path)
+    observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
+    git = GitRunner(env, observer=observer)
+    git.check_version()
+    git.check_identity()
+    rules = load_rules(config.get_path("rules_file", args.rules))
+    for message in rules.warnings:
+        term.warning(message)
+    if args.origin is not None and args.origin not in rules.accepted_origins:
+        parser.error(
+            f"argument --origin/-g: invalid choice: {args.origin!r} "
+            f"(choose from {', '.join(rules.accepted_origins)})"
+        )
+    token = env.get("GITHUB_TOKEN", "")
+    org = config.get("github_org", args.org) or ""
+    full = args.full or (config.get("run_mode") == "full" and not args.prepare_only)
+    opts = NewOptions(
+        slug=args.slug, display=args.display, tier=args.tier, origin=args.origin, text=args.text,
+        family=args.family, repo=args.repo, org=org,
+        workspace=config.get_path("workspace", args.workspace),
+        handover_dir=config.get_path("handover_dir", args.handover_dir),
+        template=config.get_path("template_dir", args.template),
+        force=args.force, yes=args.yes, no_input=args.no_input, no_tag=args.no_tag,
+        resume=args.resume, dry_run=args.dry_run, full=full,
+    )
+    ctx = Context(
+        config=config, rules=rules, http=http, git=git, registry=Registry.at_home(config.home),
+        markers=markers, reporter=TerminalReporter(term),
+        prompter=extras.get("prompter") or TerminalPrompter(term.out, extras.get("stdin")),
+        env=env, clock=extras.get("clock") or utc_now,
+    )
+    deps = NewDeps(
+        pypi=PyPIClient(http, USER_AGENT),
+        github=GitHubClient(http, token, USER_AGENT) if token else None,
+        trailer_model=trailer,
+        remote_url=extras.get("remote_url"),
+    )
+    if extras.get("sdist_builder") is not None:
+        deps.sdist_builder = extras["sdist_builder"]
+    run = NewRun(opts, ctx, deps)
+    run.preflight()
+    outcome = run.run()
+    if outcome.error is not None:
+        term.error(outcome.error)
+        for line in outcome.progress:
+            term.note(line)
+    for line in outcome.lines:
+        term.line(line)
+    if outcome.guide_path is not None:
+        handover_line = f"  Handover: {outcome.guide_path}"
+        if outcome.error is not None:
+            term.note(handover_line)
+        else:
+            term.line(handover_line)
+    else:
+        term.warning(
+            f"Could not write the handover guide ({outcome.guide_unwritten}). It is printed below "
+            "— save it before closing this window."
+        )
+        term.out.write(outcome.guide_text)
+    return outcome.exit_code
+
+
 # --- entry point ---------------------------------------------------------------------
 
 def main(
@@ -219,7 +316,10 @@ def main(
     http: HttpClient | None = None,
     out: TextIO | None = None,
     err: TextIO | None = None,
+    **extras,
 ) -> int:
+    """Run kovac. ``extras`` lets tests supply a prompter, stdin, clock, sdist
+    builder or push remote; a normal run passes none."""
     real_streams = out is None and err is None
     out = sys.stdout if out is None else out
     err = sys.stderr if err is None else err
@@ -250,6 +350,8 @@ def main(
             return _cmd_version(args, term, env, http)
         if args.command == "list":
             return _cmd_list(args, term, env, http, args._commands["list"])
+        if args.command == "new":
+            return _cmd_new(args, term, env, http, args._commands["new"], extras)
         return _cmd_check(args, term, env, http)
     except SystemExit as exc:
         return int(exc.code or 0)
