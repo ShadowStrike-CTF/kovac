@@ -43,6 +43,41 @@ def kovac_env(tmp_path: Path) -> dict[str, str]:
     return {"KOVAC_HOME": str(tmp_path / "kovac_home")}
 
 
+#: A made-up git identity for tests. Commits made in tests are never signed.
+TEST_GIT_NAME = "Example Tester"
+TEST_GIT_EMAIL = "tester@example.invalid"
+
+
+def sealed_git_env(folder: Path, *, identity: bool = True) -> dict[str, str]:
+    """Environment for git in tests: a private global config, no system config.
+
+    The machine's own git settings (identity, signing, hooks) never reach a test.
+    """
+    folder.mkdir(parents=True, exist_ok=True)
+    config = folder / "gitconfig"
+    lines = ["[commit]", "\tgpgsign = false", "[tag]", "\tgpgsign = false", "[init]", "\tdefaultBranch = main"]
+    if identity:
+        lines += ["[user]", f"\tname = {TEST_GIT_NAME}", f"\temail = {TEST_GIT_EMAIL}"]
+    config.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "HOME": str(folder),
+        "GIT_CONFIG_GLOBAL": str(config),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "LANG": "C.UTF-8",
+    }
+    for name in ("SYSTEMROOT", "TEMP", "TMP", "USERPROFILE"):
+        if os.environ.get(name):
+            env[name] = os.environ[name]
+    return env
+
+
+@pytest.fixture
+def git_env(tmp_path: Path) -> dict[str, str]:
+    """A sealed git environment with a made-up identity and no signing."""
+    return sealed_git_env(tmp_path / "git_home")
+
+
 def _sha256(path: Path) -> str:
     if not path.is_file():
         return "not present"
