@@ -210,6 +210,11 @@ MESSAGES: dict[str, MessageSpec] = {
         'No stub "{slug}" found locally or at github.com/{org}/{repo}.',
         "Pass --path to a local clone, or --org if it lives elsewhere.",
     ),
+    "not_registered": MessageSpec(
+        ExitCode.STUB_NOT_FOUND,
+        "\"{slug}\" is not in kovac's registry.",
+        'Only stubs made with "kovac new" can be updated; adopting an existing stub is not built yet.',
+    ),
     "target_exists": MessageSpec(
         ExitCode.LOCAL_CONFLICT,
         "{path} already exists and was not created by kovac.",
@@ -246,6 +251,11 @@ MESSAGES: dict[str, MessageSpec] = {
     "tag_conflict": MessageSpec(
         ExitCode.LOCAL_CONFLICT,
         "Tag {tag} already exists and points to a different commit.",
+    ),
+    "snapshot_exists": MessageSpec(
+        ExitCode.LOCAL_CONFLICT,
+        "The snapshot folder {path} already exists.",
+        "Re-run in a moment; kovac never writes into an earlier snapshot.",
     ),
     "config_parse": MessageSpec(
         ExitCode.CONFIG, "Config file {path} is not valid TOML: {reason}."

@@ -181,10 +181,12 @@ def _stub_state_refusal(slug_value: str, current: str) -> ValidationResult:
     )
 
 
-def version(raw: str, current: str, slug_value: str) -> ValidationResult:
+def version(
+    raw: str, current: str, slug_value: str, refuses_from: tuple[int, int, int] = STUB_CEILING
+) -> ValidationResult:
     """A new stub version: 0.0.N, numerically greater than ``current``."""
     current_parts = parse_version(current)
-    if current_parts is None or current_parts >= STUB_CEILING:
+    if current_parts is None or current_parts >= refuses_from:
         return _stub_state_refusal(slug_value, current)
     value = raw.strip()
     shape_error = "A stub version is 0.0.N with digits only (no a/b/rc/dev suffixes)."
@@ -203,10 +205,12 @@ def version(raw: str, current: str, slug_value: str) -> ValidationResult:
     return ValidationResult(value)
 
 
-def next_stub_version(current: str, slug_value: str) -> str:
+def next_stub_version(
+    current: str, slug_value: str, refuses_from: tuple[int, int, int] = STUB_CEILING
+) -> str:
     """The next 0.0.N after ``current`` (0.0.9 → 0.0.10)."""
     parts = parse_version(current)
-    if parts is None or parts >= STUB_CEILING:
+    if parts is None or parts >= refuses_from:
         result = _stub_state_refusal(slug_value, current)
         raise error("stub_state", reason=result.error)
     return f"0.0.{parts[2] + 1}"

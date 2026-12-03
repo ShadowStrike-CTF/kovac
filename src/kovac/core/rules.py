@@ -58,7 +58,7 @@ class BrandRules:
         self.initial_version: str = version["initial"]
         self.update_step: str = version["update_step"]
         self.stub_ceiling: str = version["stub_ceiling"]
-        # Not built yet. Used by update; loaded when present.
+        # update refuses a stub at or above this version (absent: the stub ceiling).
         self.update_refuses_from: str | None = version.get("update_refuses_from")
         self.accepted_origins: tuple[str, ...] = tuple(data["origins"]["accepted"])
         self._owners: dict[str, dict[str, str]] = data["owners"]

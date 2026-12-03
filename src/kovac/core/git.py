@@ -160,6 +160,11 @@ class GitRunner:
         out = self.run(["status", "--porcelain", "-z", "--untracked-files=no"], repo).stdout
         return [entry[3:] for entry in out.split("\0") if len(entry) > 3]
 
+    def untracked_files(self, repo: Path) -> list[str]:
+        """Files git does not track and does not ignore (a folder is shown once)."""
+        out = self.run(["ls-files", "--others", "--exclude-standard", "--directory", "-z"], repo).stdout
+        return sorted(name for name in out.split("\0") if name)
+
     def require_clean(self, repo: Path) -> None:
         if self.changed_files(repo):
             raise error("dirty_tree", path=repo)

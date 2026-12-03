@@ -78,6 +78,29 @@ def git_env(tmp_path: Path) -> dict[str, str]:
     return sealed_git_env(tmp_path / "git_home")
 
 
+#: The commit trailer model used by the writing-command tests (a made-up value).
+TEST_TRAILER_MODEL = "Example Model 1"
+
+
+@pytest.fixture
+def env(tmp_path: Path) -> dict[str, str]:
+    """Everything a writing command needs: a sealed git, a kovac home holding a
+    made-up internal-marker list, a trailer model, and workspace and handover folders."""
+    from fakes import MADE_UP_MARKER
+
+    home = tmp_path / "kovac_home"
+    home.mkdir()
+    (home / "internal_markers.txt").write_text(f"# made up\n{MADE_UP_MARKER}\n", encoding="utf-8")
+    values = sealed_git_env(tmp_path / "git_home")
+    values.update({
+        "KOVAC_HOME": str(home),
+        "KOVAC_TRAILER_MODEL": TEST_TRAILER_MODEL,
+        "KOVAC_WORKSPACE": str(tmp_path / "workspace"),
+        "KOVAC_HANDOVER_DIR": str(tmp_path / "handovers"),
+    })
+    return values
+
+
 def _sha256(path: Path) -> str:
     if not path.is_file():
         return "not present"

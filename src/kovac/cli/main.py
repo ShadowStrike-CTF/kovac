@@ -36,6 +36,7 @@ from kovac.core.new import NewDeps, NewOptions, NewRun, check_trailer_model
 from kovac.core.pypi import PyPIClient
 from kovac.core.registry import Registry, record_to_dict
 from kovac.core.rules import load_rules
+from kovac.core.update import UpdateDeps, UpdateOptions, UpdateRun
 from kovac.core.workflow import Context, utc_now
 
 USER_AGENT = f"kovac/{__version__}"
@@ -118,7 +119,30 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     mode.add_argument("--full", action="store_true", help="Also create the repository, push and tag, for this run.")
     new.add_argument("--handover-dir", help="Folder for the handover guide; must be outside the stub.")
 
-    parser.set_defaults(_commands={"version": version, "list": listing, "check": check, "new": new})
+    update = commands.add_parser("update", help="Change a stub's display name, public text or version.")
+    _add_global_options(update, top_level=False)
+    update.add_argument("slug", metavar="SLUG", help="Stub to update.")
+    update.add_argument("-d", "--display", help="New display name.")
+    update.add_argument("-x", "--text", choices=("walled", "reserved"), help="New public-text mode (only reserved → walled).")
+    versions = update.add_mutually_exclusive_group()
+    versions.add_argument("-b", "--bump-version", nargs="?", const="patch", choices=("patch",),
+                          help="Step to the next 0.0.N (the default for any change).")
+    versions.add_argument("--set-version", metavar="X.Y.Z", help="The new version, 0.0.N above the current one.")
+    update.add_argument("-p", "--path", help="Local clone to use.")
+    update.add_argument("--org", help="GitHub owner used when cloning.")
+    update.add_argument("-w", "--workspace", help="Where to clone if there is no local copy.")
+    update.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmations (never to the tag push).")
+    update.add_argument("--no-input", action="store_true", help="Never ask; with no change flag the run stops.")
+    update.add_argument("--no-tag", action="store_true", help="Commit the change but make no tag.")
+    update.add_argument("--resume", action="store_true", help="Continue the unfinished update for SLUG.")
+    update.add_argument("-n", "--dry-run", action="store_true", help="Show the change; write nothing.")
+    update_mode = update.add_mutually_exclusive_group()
+    update_mode.add_argument("--prepare-only", action="store_true", help="Change, check and commit locally only (the default).")
+    update_mode.add_argument("--full", action="store_true", help="Also push the commit, and the tag once you type it.")
+
+    parser.set_defaults(
+        _commands={"version": version, "list": listing, "check": check, "new": new, "update": update}
+    )
     return parser
 
 
@@ -285,7 +309,18 @@ def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) 
         deps.sdist_builder = extras["sdist_builder"]
     run = NewRun(opts, ctx, deps)
     run.preflight()
-    outcome = run.run()
+    return _print_outcome(term, run.run())
+
+
+def _writing_preflight(args, term: Terminal, env):
+    """What every writing command checks first: config, the marker list."""
+    config = load_config(env)
+    for message in config.warnings:
+        term.warning(message)
+    return config, load_markers(config.home)
+
+
+def _print_outcome(term: Terminal, outcome) -> int:
     if outcome.error is not None:
         term.error(outcome.error)
         for line in outcome.progress:
@@ -298,13 +333,43 @@ def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) 
             term.note(handover_line)
         else:
             term.line(handover_line)
-    else:
+    elif outcome.guide_text:
         term.warning(
             f"Could not write the handover guide ({outcome.guide_unwritten}). It is printed below "
             "— save it before closing this window."
         )
         term.out.write(outcome.guide_text)
     return outcome.exit_code
+
+
+def _cmd_update(args, term: Terminal, env, http: HttpClient, extras: dict) -> int:
+    config, markers = _writing_preflight(args, term, env)
+    trailer = check_trailer_model(config.get("trailer_model"), markers, config.path)
+    observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
+    git = GitRunner(env, observer=observer)
+    git.check_version()
+    git.check_identity()
+    rules = load_rules(config.get_path("rules_file"))
+    for message in rules.warnings:
+        term.warning(message)
+    full = args.full or (config.get("run_mode") == "full" and not args.prepare_only)
+    opts = UpdateOptions(
+        slug=args.slug, display=args.display, text=args.text, bump=args.bump_version,
+        set_version=args.set_version,
+        path=config.get_path("workspace", args.path) if args.path else None,
+        org=args.org, workspace=config.get_path("workspace", args.workspace),
+        handover_dir=config.get_path("handover_dir"),
+        yes=args.yes, no_input=args.no_input, no_tag=args.no_tag, resume=args.resume,
+        dry_run=args.dry_run, full=full,
+    )
+    ctx = Context(
+        config=config, rules=rules, http=http, git=git, registry=Registry.at_home(config.home),
+        markers=markers, reporter=TerminalReporter(term),
+        prompter=extras.get("prompter") or TerminalPrompter(term.out, extras.get("stdin")),
+        env=env, clock=extras.get("clock") or utc_now,
+    )
+    deps = UpdateDeps(trailer_model=trailer, clone_url=extras.get("clone_url"))
+    return _print_outcome(term, UpdateRun(opts, ctx, deps).run())
 
 
 # --- entry point ---------------------------------------------------------------------
@@ -352,6 +417,8 @@ def main(
             return _cmd_list(args, term, env, http, args._commands["list"])
         if args.command == "new":
             return _cmd_new(args, term, env, http, args._commands["new"], extras)
+        if args.command == "update":
+            return _cmd_update(args, term, env, http, extras)
         return _cmd_check(args, term, env, http)
     except SystemExit as exc:
         return int(exc.code or 0)

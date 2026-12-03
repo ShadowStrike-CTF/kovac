@@ -34,21 +34,6 @@ SIX = [
 
 # --- set-up --------------------------------------------------------------------------
 
-@pytest.fixture
-def env(tmp_path):
-    home = tmp_path / "kovac_home"
-    home.mkdir()
-    (home / "internal_markers.txt").write_text(f"# made up\n{MADE_UP_MARKER}\n", encoding="utf-8")
-    values = sealed_git_env(tmp_path / "git_home")
-    values.update({
-        "KOVAC_HOME": str(home),
-        "KOVAC_TRAILER_MODEL": MODEL,
-        "KOVAC_WORKSPACE": str(tmp_path / "workspace"),
-        "KOVAC_HANDOVER_DIR": str(tmp_path / "handovers"),
-    })
-    return values
-
-
 def fake_builder(stub: Path, outdir: Path) -> Path:
     """Builds an sdist-shaped archive of the stub's files (without .git)."""
     name = outdir / "stub-0.0.1.tar.gz"
@@ -69,8 +54,8 @@ def run(argv, env, http=None, answers=(), **extras):
     out, err = io.StringIO(), io.StringIO()
     prompter = ScriptedPrompter(list(answers))
     extras.setdefault("sdist_builder", fake_builder)
-    code = main(argv, env=env, http=http or pypi_free(), out=out, err=err, prompter=prompter,
-                clock=lambda: CLOCK, **extras)
+    extras.setdefault("clock", lambda: CLOCK)
+    code = main(argv, env=env, http=http or pypi_free(), out=out, err=err, prompter=prompter, **extras)
     return code, out.getvalue(), err.getvalue(), prompter
 
 
