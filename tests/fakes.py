@@ -57,3 +57,52 @@ class FakeHttp:
         if isinstance(answer, BaseException):
             raise answer
         return answer
+
+
+@dataclass
+class RecordingReporter:
+    """Keeps every line the core would show, in order, tagged by kind."""
+
+    lines: list[tuple[str, str]] = field(default_factory=list)
+
+    def step(self, mark: str, text: str) -> None:
+        self.lines.append(("step", text))
+
+    def info(self, text: str) -> None:
+        self.lines.append(("info", text))
+
+    def warning(self, text: str) -> None:
+        self.lines.append(("warning", text))
+
+    def texts(self, kind: str | None = None) -> list[str]:
+        return [text for k, text in self.lines if kind is None or k == kind]
+
+
+@dataclass
+class ScriptedPrompter:
+    """Answers questions from a list, in order, and keeps each prompt shown.
+
+    An answer may be a string, a bool (for confirmations) or an exception
+    instance to raise (for example ``KeyboardInterrupt()``).
+    """
+
+    answers: list[Any] = field(default_factory=list)
+    prompts: list[str] = field(default_factory=list)
+
+    def _next(self, prompt: str) -> Any:
+        self.prompts.append(prompt)
+        if not self.answers:
+            raise AssertionError(f"no scripted answer for prompt: {prompt!r}")
+        answer = self.answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    def ask(self, prompt: str) -> str:
+        return str(self._next(prompt))
+
+    def confirm(self, prompt: str) -> bool:
+        answer = self._next(prompt)
+        if isinstance(answer, bool):
+            return answer
+        return str(answer).strip().lower() in ("y", "yes")

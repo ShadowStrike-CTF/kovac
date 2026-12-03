@@ -228,6 +228,11 @@ MESSAGES: dict[str, MessageSpec] = {
     "no_journal": MessageSpec(
         ExitCode.LOCAL_CONFLICT, 'No unfinished run to resume for "{slug}".'
     ),
+    "journal_corrupt": MessageSpec(
+        ExitCode.LOCAL_CONFLICT,
+        "The run journal {path} cannot be read ({reason}).",
+        "Delete it to start the run again from the beginning.",
+    ),
     "dirty_tree": MessageSpec(
         ExitCode.LOCAL_CONFLICT,
         "{path} has uncommitted changes.",

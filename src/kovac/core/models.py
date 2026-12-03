@@ -14,6 +14,17 @@ class PublicText(StrEnum):
     RELEASED = "released"
 
 
+class RunStatus(StrEnum):
+    """The status a handover guide reports for a run."""
+
+    COMPLETE = "COMPLETE"
+    PARTIAL = "PARTIAL"
+    PREPARED = "PREPARED"
+    FAILED = "FAILED"
+    DRY_RUN = "DRY-RUN"
+    RECORDED = "RECORDED"
+
+
 class PyPIState(StrEnum):
     AVAILABLE_UNCONFIRMED = "available_unconfirmed"
     TAKEN = "taken"
