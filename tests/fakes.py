@@ -32,6 +32,10 @@ class Call:
     url: str
     headers: dict[str, str]
     follow_redirects: bool
+    body: bytes | None = None
+
+    def json(self) -> Any:
+        return None if self.body is None else json.loads(self.body.decode("utf-8"))
 
 
 @dataclass
@@ -49,7 +53,7 @@ class FakeHttp:
         return self
 
     def request(self, method, url, headers, body=None, *, follow_redirects=True, timeout=10.0):
-        self.calls.append(Call(method, url, dict(headers), follow_redirects))
+        self.calls.append(Call(method, url, dict(headers), follow_redirects, body))
         answers = self.routes.get((method, url))
         if not answers:
             raise TransportError(f"no fake route for {method} {url}")

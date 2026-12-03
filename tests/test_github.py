@@ -1,6 +1,7 @@
 # © 2026 Strategos Pty Ltd. All rights reserved.
 # Aut Viam Inveniam Aut Faciam
-"""Read-only GitHub lookups and the shared error mapping, against a fake."""
+"""GitHub lookups, repository and environment creation, and the shared error
+mapping, all against a fake: no test reaches GitHub."""
 
 from __future__ import annotations
 
@@ -149,3 +150,113 @@ def test_token_never_appears_in_any_error_text():
         http = FakeHttp().add("GET", OWNER_URL, answer)
         status = _client(http).repo_status("Example-Org", "demo-tool")
         assert TOKEN not in (status.reason or "")
+
+
+# --- creation (a --full run only) ----------------------------------------------------
+
+CREATE_ORG = "https://api.github.com/orgs/Example-Org/repos"
+CREATE_USER = "https://api.github.com/user/repos"
+ENV_URL = REPO_URL + "/environments/pypi"
+PUBLIC_LINE = "Strategos tool. Coming soon."
+
+
+def test_g5a_create_in_org_body_and_result():
+    http = _org_ok(FakeHttp()).add(
+        "POST", CREATE_ORG,
+        response(201, {"html_url": "https://github.com/Example-Org/demo-tool", "clone_url": "https://github.com/Example-Org/demo-tool.git"}),
+    )
+    created = _client(http).create_repo("Example-Org", "demo-tool", PUBLIC_LINE)
+    assert created.html_url == "https://github.com/Example-Org/demo-tool"
+    assert created.clone_url == "https://github.com/Example-Org/demo-tool.git"
+    assert created.existed_empty is False
+    post = http.calls[-1]
+    assert post.method == "POST"
+    assert post.headers["Content-Type"] == "application/json; charset=utf-8"
+    assert post.json() == {
+        "name": "demo-tool", "description": PUBLIC_LINE, "private": False, "has_issues": True,
+        "has_projects": False, "has_wiki": False, "auto_init": False,
+    }
+
+
+def test_g5b_create_for_the_tokens_own_user():
+    http = FakeHttp().add("GET", "https://api.github.com/users/example-user", response(200, {"type": "User"}))
+    http.add("GET", "https://api.github.com/user", response(200, {"login": "Example-User"}))
+    http.add("POST", CREATE_USER, response(201, {}))
+    created = _client(http).create_repo("example-user", "demo-tool", PUBLIC_LINE)
+    assert created.clone_url == "https://github.com/example-user/demo-tool.git"
+    assert [c.url for c in http.calls][-1] == CREATE_USER
+
+
+def test_g5b_other_users_account_exit_6():
+    http = FakeHttp().add("GET", "https://api.github.com/users/someone-else", response(200, {"type": "User"}))
+    http.add("GET", "https://api.github.com/user", response(200, {"login": "example-user"}))
+    with pytest.raises(GitHubAuthError) as info:
+        _client(http).create_repo("someone-else", "demo-tool", PUBLIC_LINE)
+    assert info.value.exit_code == 6 and info.value.key == "cannot_create_for_other_user"
+    assert not [c for c in http.calls if c.method == "POST"]
+
+
+def test_g5_name_taken_by_empty_repo_is_reported_not_changed():
+    http = _org_ok(FakeHttp()).add("POST", CREATE_ORG, response(422, {"message": "name already exists"}))
+    http.add("GET", REPO_URL, response(200, {"html_url": "https://github.com/Example-Org/demo-tool"}))
+    http.add("GET", COMMITS_URL, response(409))
+    created = _client(http).create_repo("Example-Org", "demo-tool", PUBLIC_LINE)
+    assert created.existed_empty is True
+    assert [c.method for c in http.calls].count("POST") == 1
+
+
+def test_g5_name_taken_by_non_empty_repo_exit_5():
+    http = _org_ok(FakeHttp()).add("POST", CREATE_ORG, response(422, {}))
+    http.add("GET", REPO_URL, response(200, {})).add("GET", COMMITS_URL, response(200, [{}]))
+    with pytest.raises(Exception) as info:
+        _client(http).create_repo("Example-Org", "demo-tool", PUBLIC_LINE)
+    assert info.value.exit_code == 5
+    assert info.value.message == "Repository Example-Org/demo-tool already exists and is not empty."
+
+
+@pytest.mark.parametrize(("status", "code"), [(403, 6), (404, 6), (401, 6), (418, 8)])
+def test_g5_refusals(status, code):
+    http = _org_ok(FakeHttp()).add("POST", CREATE_ORG, response(status, {"message": "no"}))
+    with pytest.raises(Exception) as info:
+        _client(http).create_repo("Example-Org", "demo-tool", PUBLIC_LINE)
+    assert info.value.exit_code == code
+
+
+def test_g5_server_error_retried_once_then_exit_8():
+    sleeps = []
+    http = _org_ok(FakeHttp()).add("POST", CREATE_ORG, response(502), response(502))
+    with pytest.raises(GitHubApiError):
+        _client(http, sleeps).create_repo("Example-Org", "demo-tool", PUBLIC_LINE)
+    assert sleeps == [2.0]
+    assert [c.method for c in http.calls].count("POST") == 2
+
+
+def test_g6_environment_created():
+    http = FakeHttp().add("PUT", ENV_URL, response(200, {"name": "pypi"}))
+    assert _client(http).ensure_environment("Example-Org", "demo-tool") is None
+    assert http.calls[0].json() == {}
+
+
+@pytest.mark.parametrize(
+    ("answer", "reason"),
+    [(response(422, {"message": "bad"}), "HTTP 422: bad"),
+     (response(403, {"message": "denied"}), "GitHub refused environment creation on Example-Org (403): denied"),
+     (TransportError("refused"), "Could not reach GitHub: refused.")],
+)
+def test_g6_any_error_is_a_reason_not_a_stop(answer, reason):
+    http = FakeHttp().add("PUT", ENV_URL, answer)
+    assert _client(http).ensure_environment("Example-Org", "demo-tool") == reason
+
+
+@pytest.mark.parametrize(("status", "expected"), [(200, True), (404, False)])
+def test_g6_environment_lookup(status, expected):
+    http = FakeHttp().add("GET", ENV_URL, response(status, {}))
+    assert _client(http).has_environment("Example-Org", "demo-tool") is expected
+
+
+def test_create_calls_never_show_the_token():
+    http = _org_ok(FakeHttp()).add("POST", CREATE_ORG, response(418, {"message": "teapot"}))
+    with pytest.raises(GitHubApiError) as info:
+        _client(http).create_repo("Example-Org", "demo-tool", PUBLIC_LINE)
+    assert TOKEN not in str(info.value) and TOKEN not in (info.value.hint or "")
+    assert TOKEN not in repr(_client(http))
