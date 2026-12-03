@@ -84,7 +84,10 @@ class BrandRules:
         if entry is None:
             raise error(
                 "rule_refused",
-                reason=f"The brand rules have no entry for Tier {tier}. Ask B before making this stub.",
+                reason=(
+                    f"The brand rules have no entry for Tier {tier}. "
+                    "A stub at this tier needs a brand-rules entry first."
+                ),
             )
         owner = self._owners[entry["owner"]]
         return TierEntry(tier, entry["owner"], owner["holder"], owner["author"], entry["suffix"])
@@ -96,7 +99,8 @@ class BrandRules:
                 "rule_refused",
                 reason=(
                     f"A {origin} tool is Strategos by the origin rule, so Tier {tier} "
-                    "(ShadowStrike) is not allowed. Use Tier 1 or 2, or ask B."
+                    "(ShadowStrike) is not allowed. Use Tier 1 or 2, or have the brand rules "
+                    "changed first."
                 ),
             )
 

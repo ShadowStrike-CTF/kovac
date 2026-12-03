@@ -129,7 +129,7 @@ def test_br02_tier_without_entry_is_refused(tier):
     with pytest.raises(InvalidInputError) as info:
         load_rules().tier(tier)
     assert info.value.exit_code == 3
-    assert info.value.message == f"The brand rules have no entry for Tier {tier}. Ask B before making this stub."
+    assert info.value.message == f"The brand rules have no entry for Tier {tier}. A stub at this tier needs a brand-rules entry first."
 
 
 @pytest.mark.parametrize(
@@ -148,7 +148,7 @@ def test_br07_strategos_origin_at_shadowstrike_tier_is_refused(origin, tier):
     assert info.value.exit_code == 3
     assert info.value.message == (
         f"A {origin} tool is Strategos by the origin rule, so Tier {tier} (ShadowStrike) "
-        "is not allowed. Use Tier 1 or 2, or ask B."
+        "is not allowed. Use Tier 1 or 2, or have the brand rules changed first."
     )
 
 

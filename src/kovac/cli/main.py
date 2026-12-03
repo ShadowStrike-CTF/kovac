@@ -124,7 +124,9 @@ def _cmd_list(args, term: Terminal, env, http, parser: argparse.ArgumentParser) 
         if args.json:
             term.line("[]")
         else:
-            term.line(f"No stubs recorded in {registry.path}.")
+            term.line('No stubs recorded yet. Make one with "kovac new".')
+            if args.verbose:
+                term.line(f"Registry: {registry.path}")
         return ExitCode.OK
     shown = [
         r for r in records
@@ -154,6 +156,23 @@ def _check_exit_code(pypi_state: PyPIState, github: GitHubStatus) -> int:
     return ExitCode.OK
 
 
+def _check_reason(code: int, pypi_state: PyPIState, github: GitHubStatus) -> str:
+    """Why ``check`` exits non-zero, for its last human-readable line."""
+    if code == ExitCode.PYPI_TAKEN:
+        return "taken on PyPI"
+    if code == ExitCode.GITHUB_REPO_EXISTS:
+        return "GitHub repository exists"
+    if code == ExitCode.GITHUB_AUTH:
+        return "GitHub rejected the token"
+    if code == ExitCode.GITHUB_API:
+        return "GitHub API error"
+    pypi_down = pypi_state == PyPIState.UNKNOWN
+    github_down = github.state == GitHubState.UNKNOWN
+    if pypi_down and github_down:
+        return "could not reach PyPI or GitHub"
+    return "could not reach PyPI" if pypi_down else "could not reach GitHub"
+
+
 def _cmd_check(args, term: Terminal, env, http: HttpClient) -> int:
     slug_result = validate.slug(args.slug)
     slug = validate.require(slug_result, "Package name")
@@ -177,13 +196,18 @@ def _cmd_check(args, term: Terminal, env, http: HttpClient) -> int:
         pypi_status = pypi_client.check(slug)
         github_status = GitHubStatus(GitHubState.NOT_CHECKED)
 
+    code = _check_exit_code(pypi_status.state, github_status)
     if args.json:
         term.line(json.dumps(check_json(slug, pypi_status, github_status), indent=2, ensure_ascii=False))
-    else:
-        for text in pypi_lines(pypi_status):
-            term.line(text)
-        term.line(github_line(github_status, org, repo))
-    return _check_exit_code(pypi_status.state, github_status)
+        return code
+    for text in pypi_lines(pypi_status):
+        term.line(text)
+    term.line(github_line(github_status, org, repo))
+    if github_status.state == GitHubState.NOT_CHECKED:
+        term.line(f"  To check GitHub too, set GITHUB_TOKEN to a fine-grained token with read access to {org}.")
+    if code != ExitCode.OK:
+        term.line(f"Result: {_check_reason(code, pypi_status.state, github_status)} (exit {int(code)})")
+    return code
 
 
 # --- entry point ---------------------------------------------------------------------

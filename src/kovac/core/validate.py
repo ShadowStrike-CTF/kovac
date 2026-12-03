@@ -175,7 +175,7 @@ def parse_version(value: str) -> tuple[int, int, int] | None:
 
 def _stub_state_refusal(slug_value: str, current: str) -> ValidationResult:
     return _bad(
-        f"{slug_value} is at {current}. A stub at 0.1.0 or above needs R's ruling; "
+        f"{slug_value} is at {current}. A stub at 0.1.0 or above needs a separate ruling; "
         "kovac will not choose its next version.",
         ExitCode.STUB_STATE,
     )

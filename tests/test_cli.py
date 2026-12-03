@@ -101,9 +101,19 @@ def _seed(env, *records):
 
 def test_list_empty_registry(kovac_env):
     code, out, err = run(["list"], kovac_env)
-    path = Path(kovac_env["KOVAC_HOME"]) / "registry.json"
-    assert (code, out, err) == (0, f"No stubs recorded in {path}.\n", "")
+    assert (code, out, err) == (0, 'No stubs recorded yet. Make one with "kovac new".\n', "")
     assert not Path(kovac_env["KOVAC_HOME"]).exists()
+
+
+@pytest.mark.parametrize("argv", [["list", "--verbose"], ["--verbose", "list"]])
+def test_list_empty_registry_verbose_shows_the_path(kovac_env, argv):
+    code, out, err = run(argv, kovac_env)
+    path = Path(kovac_env["KOVAC_HOME"]) / "registry.json"
+    assert (code, out, err) == (
+        0,
+        f'No stubs recorded yet. Make one with "kovac new".\nRegistry: {path}\n',
+        "",
+    )
 
 
 def test_list_empty_json(kovac_env):
@@ -212,9 +222,25 @@ def test_check_available_without_token(kovac_env):
         "PyPI:   available — not found on PyPI",
         CAVEAT,
         "GitHub: not checked (GITHUB_TOKEN not set)",
+        "  To check GitHub too, set GITHUB_TOKEN to a fine-grained token with read access to ShadowStrike-CTF.",
         "",
     ]
     assert [c.url for c in http.calls] == [PYPI.format("demo-tool")]
+
+
+def test_check_token_hint_names_the_org_in_use(kovac_env):
+    http = FakeHttp().add("GET", PYPI.format("demo-tool"), response(404))
+    code, out, _ = run(["check", "demo-tool", "--org", "Example-Org"], kovac_env, http)
+    assert code == 0
+    assert out.split("\n")[3] == "  To check GitHub too, set GITHUB_TOKEN to a fine-grained token with read access to Example-Org."
+
+
+def test_check_ok_has_no_result_line(kovac_env):
+    http = _with_github(FakeHttp().add("GET", PYPI.format("demo-tool"), response(404)), response(404))
+    code, out, _ = run(["check", "demo-tool"], _token_env(kovac_env), http)
+    assert code == 0
+    assert "Result:" not in out
+    assert "To check GitHub too" not in out
 
 
 def test_check_taken_exit_4(kovac_env):
@@ -222,6 +248,7 @@ def test_check_taken_exit_4(kovac_env):
     code, out, _ = run(["check", "demo-tool"], kovac_env, http)
     assert code == 4
     assert out.split("\n")[0] == "PyPI:   taken — owners: demo-owner (Owner); latest 0.0.3, last upload 2026-03-01"
+    assert out.split("\n")[-2:] == ["Result: taken on PyPI (exit 4)", ""]
 
 
 def test_check_pypi_unknown_exit_7(kovac_env):
@@ -229,6 +256,7 @@ def test_check_pypi_unknown_exit_7(kovac_env):
     code, out, _ = run(["check", "demo-tool"], kovac_env, http)
     assert code == 7
     assert out.split("\n")[0] == "PyPI:   unknown — timed out"
+    assert out.split("\n")[-2:] == ["Result: could not reach PyPI (exit 7)", ""]
 
 
 def _with_github(http, repo_answer, commits_answer=None, owner="Example-Org", repo="demo-tool"):
@@ -260,6 +288,7 @@ def test_check_repo_exists_exit_5(kovac_env):
     code, out, _ = run(["check", "demo-tool"], _token_env(kovac_env), http)
     assert code == 5
     assert out.split("\n")[2] == "GitHub: Example-Org/demo-tool — exists (https://github.com/Example-Org/demo-tool)"
+    assert out.split("\n")[3:] == ["Result: GitHub repository exists (exit 5)", ""]
 
 
 def test_check_repo_exists_empty_exit_5(kovac_env):
@@ -267,6 +296,7 @@ def test_check_repo_exists_empty_exit_5(kovac_env):
     code, out, _ = run(["check", "demo-tool"], _token_env(kovac_env), http)
     assert code == 5
     assert out.split("\n")[2] == "GitHub: Example-Org/demo-tool — exists but is empty"
+    assert out.split("\n")[3:] == ["Result: GitHub repository exists (exit 5)", ""]
 
 
 def test_check_repo_flag_and_org_flag(kovac_env):
@@ -281,16 +311,36 @@ def test_check_bad_token_exit_6(kovac_env):
     code, out, _ = run(["check", "demo-tool"], _token_env(kovac_env), http)
     assert code == 6
     assert out.split("\n")[2] == "GitHub: unknown — GitHub rejected the token (401)."
+    assert out.split("\n")[3:] == ["Result: GitHub rejected the token (exit 6)", ""]
 
 
 def test_check_github_network_exit_7(kovac_env):
     http = FakeHttp().add("GET", PYPI.format("demo-tool"), response(404)).add("GET", f"{GH}/users/Example-Org", TransportError("refused"))
-    assert run(["check", "demo-tool"], _token_env(kovac_env), http)[0] == 7
+    code, out, _ = run(["check", "demo-tool"], _token_env(kovac_env), http)
+    assert code == 7
+    assert out.split("\n")[-2:] == ["Result: could not reach GitHub (exit 7)", ""]
+
+
+def test_check_both_unreachable_exit_7(kovac_env):
+    http = FakeHttp().add("GET", PYPI.format("demo-tool"), TransportError("timed out"))
+    http.add("GET", f"{GH}/users/Example-Org", TransportError("refused"))
+    code, out, _ = run(["check", "demo-tool"], _token_env(kovac_env), http)
+    assert code == 7
+    assert out.split("\n")[-2:] == ["Result: could not reach PyPI or GitHub (exit 7)", ""]
+
+
+def test_check_github_api_error_exit_8(kovac_env):
+    http = FakeHttp().add("GET", PYPI.format("demo-tool"), response(404)).add("GET", f"{GH}/users/Example-Org", response(500))
+    code, out, _ = run(["check", "demo-tool"], _token_env(kovac_env), http)
+    assert code == 8
+    assert out.split("\n")[-2:] == ["Result: GitHub API error (exit 8)", ""]
 
 
 def test_check_taken_wins_over_repo_exists(kovac_env):
     http = _with_github(FakeHttp().add("GET", PYPI.format("demo-tool"), response(200, TAKEN)), response(200, {}), response(200, [{}]))
-    assert run(["check", "demo-tool"], _token_env(kovac_env), http)[0] == 4
+    code, out, _ = run(["check", "demo-tool"], _token_env(kovac_env), http)
+    assert code == 4
+    assert out.split("\n")[-2:] == ["Result: taken on PyPI (exit 4)", ""]
 
 
 def test_check_invalid_slug_exit_3(kovac_env):

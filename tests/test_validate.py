@@ -222,7 +222,7 @@ def test_version_rejects(raw, message):
 
 @pytest.mark.parametrize("current", ["0.1.0", "0.1.2", "1.0.0", "2.3.4"])
 def test_version_refuses_a_stub_already_above_0_0_x(current):
-    expected = f"demo is at {current}. A stub at 0.1.0 or above needs R's ruling; kovac will not choose its next version."
+    expected = f"demo is at {current}. A stub at 0.1.0 or above needs a separate ruling; kovac will not choose its next version."
     result = v.version("0.0.5", current, "demo")
     assert result.error == expected
     assert result.exit_code == ExitCode.STUB_STATE
