@@ -126,6 +126,7 @@ def run_record_text(opts: RecordOptions, ctx) -> RecordOutcome:
         )],
         stops=["The published summary differs from the recorded sentence → stop, record the published text again."],
         report_back=f"Send back the PyPI summary of {opts.slug} if it differs from the recorded sentence.",
+        no_files_note="record-text reads no stub files, so none are listed.",
     )
     text = handover.scrub(handover.render(guide), [ctx.env.get("GITHUB_TOKEN", "")], ctx.markers)
     outcome = RecordOutcome(

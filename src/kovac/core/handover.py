@@ -92,6 +92,7 @@ class Handover:
     left: list[LeftStep] = field(default_factory=list)
     stops: list[str] = field(default_factory=list)
     report_back: str = ""
+    no_files_note: str = "No stub files are on disk."
 
 
 def _cell(text: str) -> str:
@@ -116,7 +117,7 @@ def render(guide: Handover) -> str:
     out += ["", "## Files", "| File | SHA-256 |", "|---|---|"]
     out += [f"| {_cell(name)} | {digest} |" for name, digest in guide.files]
     if not guide.files:
-        out.append("| (none) | No stub files are on disk. |")
+        out.append(f"| (none) | {_cell(guide.no_files_note)} |")
     out += ["", "## Checks run"]
     out += [f"- {line}" for line in guide.checks]
     out += ["", "## Left for you, in order"]

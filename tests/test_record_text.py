@@ -50,6 +50,8 @@ def test_br14_records_and_touches_nothing_else(env):
     text = guide.read_text(encoding="utf-8")
     assert text.startswith("# Example Tool stub — handover (record-text, RECORDED)")
     assert "Stub files: not read and not changed; no commit, no git command and no network call" in text
+    assert "| (none) | record-text reads no stub files, so none are listed. |" in text
+    assert "No stub files are on disk." not in text
 
 
 def test_br14_works_without_git_on_path(env):
