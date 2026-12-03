@@ -2,20 +2,20 @@ kovac test results
 ==================
 
 [python 3.11.18]
-run at (UTC): 2026-12-03T18:18:15+00:00
+run at (UTC): 2026-12-03T18:35:49+00:00
 python 3.11.18 · pytest 9.2.0 · Linux x86_64
 pytest in results_K1.txt: 9.2.0 (3.11, 3.12 and 3.13); this run: 9.2.0
 live: KOVAC_LIVE not set (live checks skipped)
 bundled zip sha256: 372f5e379015a03b127ed1d4d6775c4c28fa95413e6584223d967cfc03707448
 brand_rules.toml sha256: ef850db0e0186b7e7d3e31dcb1ee1491ac25844b9e96974a7706b10d703494f2
 pytest exit status: 0
-totals: 550 passed, 2 skipped
+totals: 635 passed, 2 skipped
 by file:
   tests/test_cli.py: 52 passed
   tests/test_config.py: 11 passed
   tests/test_core_purity.py: 1 passed
-  tests/test_errors.py: 57 passed
-  tests/test_git.py: 31 passed
+  tests/test_errors.py: 60 passed
+  tests/test_git.py: 32 passed
   tests/test_github.py: 36 passed
   tests/test_handover.py: 19 passed
   tests/test_http.py: 9 passed
@@ -24,28 +24,32 @@ by file:
   tests/test_new.py: 49 passed
   tests/test_package.py: 2 passed
   tests/test_pypi.py: 8 passed
+  tests/test_record_text.py: 19 passed
   tests/test_registry.py: 17 passed
+  tests/test_report.py: 7 passed
   tests/test_rules.py: 63 passed
   tests/test_runstate.py: 22 passed
   tests/test_sdist.py: 16 passed
+  tests/test_stubfile.py: 13 passed
   tests/test_template.py: 45 passed
+  tests/test_update.py: 42 passed
   tests/test_validate.py: 93 passed
 
 [python 3.12.3]
-run at (UTC): 2026-12-03T18:18:26+00:00
+run at (UTC): 2026-12-03T18:36:16+00:00
 python 3.12.3 · pytest 9.2.0 · Linux x86_64
 pytest in results_K1.txt: 9.2.0 (3.11, 3.12 and 3.13); this run: 9.2.0
 live: KOVAC_LIVE not set (live checks skipped)
 bundled zip sha256: 372f5e379015a03b127ed1d4d6775c4c28fa95413e6584223d967cfc03707448
 brand_rules.toml sha256: ef850db0e0186b7e7d3e31dcb1ee1491ac25844b9e96974a7706b10d703494f2
 pytest exit status: 0
-totals: 550 passed, 2 skipped
+totals: 635 passed, 2 skipped
 by file:
   tests/test_cli.py: 52 passed
   tests/test_config.py: 11 passed
   tests/test_core_purity.py: 1 passed
-  tests/test_errors.py: 57 passed
-  tests/test_git.py: 31 passed
+  tests/test_errors.py: 60 passed
+  tests/test_git.py: 32 passed
   tests/test_github.py: 36 passed
   tests/test_handover.py: 19 passed
   tests/test_http.py: 9 passed
@@ -54,28 +58,32 @@ by file:
   tests/test_new.py: 49 passed
   tests/test_package.py: 2 passed
   tests/test_pypi.py: 8 passed
+  tests/test_record_text.py: 19 passed
   tests/test_registry.py: 17 passed
+  tests/test_report.py: 7 passed
   tests/test_rules.py: 63 passed
   tests/test_runstate.py: 22 passed
   tests/test_sdist.py: 16 passed
+  tests/test_stubfile.py: 13 passed
   tests/test_template.py: 45 passed
+  tests/test_update.py: 42 passed
   tests/test_validate.py: 93 passed
 
 [python 3.13.18]
-run at (UTC): 2026-12-03T18:18:38+00:00
+run at (UTC): 2026-12-03T18:36:41+00:00
 python 3.13.18 · pytest 9.1.1 · Linux x86_64
 pytest in results_K1.txt: 9.2.0 (3.11, 3.12 and 3.13); this run: 9.1.1
 live: KOVAC_LIVE not set (live checks skipped)
 bundled zip sha256: 372f5e379015a03b127ed1d4d6775c4c28fa95413e6584223d967cfc03707448
 brand_rules.toml sha256: ef850db0e0186b7e7d3e31dcb1ee1491ac25844b9e96974a7706b10d703494f2
 pytest exit status: 0
-totals: 550 passed, 2 skipped
+totals: 635 passed, 2 skipped
 by file:
   tests/test_cli.py: 52 passed
   tests/test_config.py: 11 passed
   tests/test_core_purity.py: 1 passed
-  tests/test_errors.py: 57 passed
-  tests/test_git.py: 31 passed
+  tests/test_errors.py: 60 passed
+  tests/test_git.py: 32 passed
   tests/test_github.py: 36 passed
   tests/test_handover.py: 19 passed
   tests/test_http.py: 9 passed
@@ -84,11 +92,15 @@ by file:
   tests/test_new.py: 49 passed
   tests/test_package.py: 2 passed
   tests/test_pypi.py: 8 passed
+  tests/test_record_text.py: 19 passed
   tests/test_registry.py: 17 passed
+  tests/test_report.py: 7 passed
   tests/test_rules.py: 63 passed
   tests/test_runstate.py: 22 passed
   tests/test_sdist.py: 16 passed
+  tests/test_stubfile.py: 13 passed
   tests/test_template.py: 45 passed
+  tests/test_update.py: 42 passed
   tests/test_validate.py: 93 passed
 
 ---
