@@ -171,7 +171,7 @@ MESSAGES: dict[str, MessageSpec] = {
     ),
     "template_internal_marker": MessageSpec(
         ExitCode.TEMPLATE,
-        "Template file {file} contains internal-only text that must not be published.",
+        "{file} line {line} contains internal-only text that must not be published.",
     ),
     "template_drift": MessageSpec(
         ExitCode.TEMPLATE,
@@ -249,6 +249,12 @@ MESSAGES: dict[str, MessageSpec] = {
         ExitCode.CONFIG,
         "Commit trailer model is not configured.",
         "Set trailer_model in {config_path} or KOVAC_TRAILER_MODEL.",
+    ),
+    "markers_missing": MessageSpec(
+        ExitCode.CONFIG,
+        "The internal-marker list {path} is missing or empty, so kovac cannot check "
+        "what it would publish.",
+        "Create it outside any repository, one string per line, then re-run.",
     ),
     "layout_unrecognised": MessageSpec(
         ExitCode.STUB_LAYOUT,

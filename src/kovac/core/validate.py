@@ -15,10 +15,7 @@ import unicodedata
 from dataclasses import dataclass
 
 from kovac.core.errors import ExitCode, error
-
-# Not built yet. The internal-only marker string is not known. While it is None
-# the marker checks (template files and recorded sentences) are not applied.
-INTERNAL_MARKER: str | None = None
+from kovac.core.markers import MarkerList
 
 TEMPLATE_TOKENS = ("PACKAGENAME", "DISPLAYNAME", "REPONAME", "ONELINER", "YEAR")
 _TOKEN_RE = re.compile(r"\b(" + "|".join(TEMPLATE_TOKENS) + r")\b")
@@ -152,7 +149,7 @@ def repo(raw: str) -> ValidationResult:
     return ValidationResult(value)
 
 
-def sentence(raw: str, tier_number: int, suffix: str) -> ValidationResult:
+def sentence(raw: str, tier_number: int, suffix: str, *, markers: MarkerList) -> ValidationResult:
     """A released tool's public sentence, exactly as published."""
     value = unicodedata.normalize("NFC", raw).strip()
     if not value:
@@ -161,8 +158,8 @@ def sentence(raw: str, tier_number: int, suffix: str) -> ValidationResult:
         return _bad("The sentence must be 3–200 characters.")
     if any(ch in '"\\' or unicodedata.category(ch) == "Cc" for ch in value):
         return _bad("The sentence cannot contain quotes, backslashes or control characters.")
-    # Not built yet. The internal-only marker check (and its message) is added
-    # once the marker's value is known. Nothing is checked while it is None.
+    if markers.hit(value):
+        return _bad("The sentence contains internal-only text that must not be published.")
     if not value.endswith(suffix):
         return _bad(f'A Tier {tier_number} sentence ends with "{suffix}". Check the published text.')
     return ValidationResult(value)

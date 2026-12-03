@@ -17,6 +17,9 @@ from kovac.core.errors import InvalidInputError, LocalConflictError, TemplateErr
 from kovac.core.models import PublicText, StubSpec
 from kovac.core.rules import load_rules
 from kovac.core.template import BUNDLED_ZIP_SHA256, TemplateSource
+from fakes import MADE_UP_MARKER, made_up_markers
+
+MARKERS = made_up_markers()
 
 ZIP_PATH = Path(__file__).resolve().parent.parent / "src" / "kovac" / "templates" / "stub_template_v1_0_15.zip"
 
@@ -64,7 +67,7 @@ def _spec(**changes) -> StubSpec:
 def _render(tmp_path: Path, spec: StubSpec, source: TemplateSource | None = None):
     source = source or TemplateSource.bundled()
     dest = tmp_path / "out"
-    return dest, source.render(spec, load_rules(), dest)
+    return dest, source.render(spec, load_rules(), dest, MARKERS)
 
 
 def _read(dest: Path, name: str) -> str:
@@ -214,6 +217,35 @@ def test_origin_rule_is_enforced_by_render(tmp_path):
     assert not (tmp_path / "out").exists()
 
 
+# --- internal-only text (made-up marker) -------------------------------------------
+
+@pytest.mark.parametrize("name", ["README.md", "TEMPLATE_GUIDE.md", ".github/workflows/publish.yml"])
+def test_mk_template_file_with_internal_text_exit_10(tmp_path, name):
+    root = _template_dir(tmp_path)
+    path = root / name
+    lines = path.read_text(encoding="utf-8").split("\n")
+    # Capitals, with a line break inside the string, starting on line 2.
+    first, rest = MADE_UP_MARKER.upper().split(" ", 1)
+    lines[1:1] = [f"x {first}", f"{rest} y"]
+    path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+    with pytest.raises(TemplateError) as info:
+        TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out", MARKERS)
+    assert info.value.exit_code == 10
+    assert info.value.key == "template_internal_marker"
+    assert info.value.message == f"{name} line 2 contains internal-only text that must not be published."
+    assert MADE_UP_MARKER.casefold() not in info.value.message.casefold()
+    assert not (tmp_path / "out").exists()
+
+
+def test_mk_rendered_file_with_internal_text_exit_10(tmp_path):
+    # The display name is a valid F2 value, so only the rendered-file check can stop it.
+    with pytest.raises(TemplateError) as info:
+        _render(tmp_path, _spec(display_name=MADE_UP_MARKER.lower()))
+    assert info.value.key == "template_internal_marker"
+    assert info.value.message == "README.md line 1 contains internal-only text that must not be published."
+    assert not (tmp_path / "out").exists()
+
+
 # --- BR-03: anchored edits must match exactly once --------------------------------
 
 def _expect_drift(tmp_path: Path, file: str, old: str, new: str, edit: str, found: int, expected: int):
@@ -223,7 +255,7 @@ def _expect_drift(tmp_path: Path, file: str, old: str, new: str, edit: str, foun
     assert old in text
     path.write_text(text.replace(old, new, 1), encoding="utf-8", newline="\n")
     with pytest.raises(TemplateError) as info:
-        TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out")
+        TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out", MARKERS)
     assert info.value.exit_code == 10
     assert info.value.key == "template_drift"
     assert f"{edit} matched {found} times (expected {expected})" in info.value.message
@@ -264,7 +296,7 @@ def test_display_with_holder_words_is_not_counted_as_template_drift(tmp_path):
     # ShadowStrike tier: the post-check refuses the Strategos holder text anywhere.
     with pytest.raises(TemplateError) as info:
         TemplateSource.bundled().render(
-            _spec(display_name="Strategos Pty Ltd", tier=3), load_rules(), tmp_path / "other"
+            _spec(display_name="Strategos Pty Ltd", tier=3), load_rules(), tmp_path / "other", MARKERS
         )
     assert info.value.key == "template_output"
     assert not (tmp_path / "other").exists()
@@ -276,8 +308,8 @@ def test_dir_and_zip_sources_render_the_same(tmp_path):
     root = _template_dir(tmp_path)
     a = tmp_path / "a"
     b = tmp_path / "b"
-    TemplateSource.from_dir(root).render(_spec(), load_rules(), a)
-    TemplateSource.from_zip(ZIP_PATH).render(_spec(), load_rules(), b)
+    TemplateSource.from_dir(root).render(_spec(), load_rules(), a, MARKERS)
+    TemplateSource.from_zip(ZIP_PATH).render(_spec(), load_rules(), b, MARKERS)
     files_a = {p.relative_to(a).as_posix(): p.read_bytes() for p in a.rglob("*") if p.is_file()}
     files_b = {p.relative_to(b).as_posix(): p.read_bytes() for p in b.rglob("*") if p.is_file()}
     assert files_a == files_b
@@ -337,7 +369,7 @@ def test_missing_required_file_exit_10(tmp_path):
     root = _template_dir(tmp_path)
     (root / "LICENSE").unlink()
     with pytest.raises(TemplateError) as info:
-        TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out")
+        TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out", MARKERS)
     assert info.value.message == f"Template at {root} is missing LICENSE."
 
 
@@ -345,14 +377,14 @@ def test_unknown_extra_template_file_exit_10(tmp_path):
     root = _template_dir(tmp_path)
     (root / "CLAUDE.md").write_text("x", encoding="utf-8")
     with pytest.raises(TemplateError) as info:
-        TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out")
+        TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out", MARKERS)
     assert "files kovac does not render: CLAUDE.md" in info.value.message
 
 
 def test_template_without_guide_still_renders(tmp_path):
     root = _template_dir(tmp_path)
     (root / "TEMPLATE_GUIDE.md").unlink()
-    TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out")
+    TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out", MARKERS)
 
 
 def test_unknown_placeholder_is_caught_after_render(tmp_path):
@@ -360,7 +392,7 @@ def test_unknown_placeholder_is_caught_after_render(tmp_path):
     path = root / "README.md"
     path.write_text(path.read_text(encoding="utf-8").replace("GitHub:", "ONELINER GitHub:"), encoding="utf-8", newline="\n")
     with pytest.raises(TemplateError) as info:
-        TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out")
+        TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out", MARKERS)
     assert info.value.message == "Placeholder ONELINER remains in README.md after substitution."
 
 
@@ -377,7 +409,7 @@ def test_destination_must_be_new_or_empty(tmp_path):
     dest.mkdir()
     (dest / "keep.txt").write_text("mine", encoding="utf-8")
     with pytest.raises(LocalConflictError) as info:
-        TemplateSource.bundled().render(_spec(), load_rules(), dest)
+        TemplateSource.bundled().render(_spec(), load_rules(), dest, MARKERS)
     assert info.value.exit_code == 13
     assert (dest / "keep.txt").read_text(encoding="utf-8") == "mine"
 
@@ -385,5 +417,5 @@ def test_destination_must_be_new_or_empty(tmp_path):
 def test_empty_destination_is_accepted(tmp_path):
     dest = tmp_path / "out"
     dest.mkdir()
-    TemplateSource.bundled().render(_spec(), load_rules(), dest)
+    TemplateSource.bundled().render(_spec(), load_rules(), dest, MARKERS)
     assert (dest / "README.md").is_file()

@@ -2,8 +2,9 @@
 # Aut Viam Inveniam Aut Faciam
 """Test setup, and the results file written at the end of every run.
 
-``tests/results_K1.txt`` holds one section per Python version. A run replaces
-only its own section, so one file shows the whole interpreter matrix.
+``tests/results_K2.txt`` holds one section per Python version. A run replaces
+only its own section, so one file shows the whole interpreter matrix. The earlier
+results file, ``tests/results_K1.txt``, is kept as it was.
 """
 
 from __future__ import annotations
@@ -23,7 +24,9 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-RESULTS = Path(__file__).resolve().parent / "results_K1.txt"
+RESULTS = Path(__file__).resolve().parent / "results_K2.txt"
+#: pytest version recorded in ``results_K1.txt``, shown beside this run's version.
+PYTEST_IN_K1_RESULTS = "9.2.0"
 ZIP = SRC / "kovac" / "templates" / "stub_template_v1_0_15.zip"
 RULES = SRC / "kovac" / "rules" / "brand_rules.toml"
 TITLE = "kovac test results"
@@ -66,6 +69,7 @@ def _section(stats: dict, exitstatus: int) -> list[str]:
         f"{SECTION_PREFIX}{version}]",
         f"run at (UTC): {datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds')}",
         f"python {version} · pytest {pytest.__version__} · {platform.system()} {platform.machine()}",
+        f"pytest in results_K1.txt: {PYTEST_IN_K1_RESULTS} (3.11, 3.12 and 3.13); this run: {pytest.__version__}",
         f"live: {live}",
         f"bundled zip sha256: {_sha256(ZIP)}",
         f"brand_rules.toml sha256: {_sha256(RULES)}",

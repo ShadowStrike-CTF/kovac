@@ -8,6 +8,9 @@ import pytest
 
 from kovac.core import validate as v
 from kovac.core.errors import ExitCode, InvalidInputError, StubStateError
+from fakes import MADE_UP_MARKER, made_up_markers
+
+MARKERS = made_up_markers()
 
 SHAPE = "Use lowercase letters, digits and single hyphens; start with a letter (e.g. canalis, kovac-tools)."
 
@@ -143,12 +146,12 @@ SUFFIX2 = "by Strategos."
 
 
 def test_br14_sentence_accepts_and_normalises():
-    result = v.sentence("  Forensic file hashing and verification. by Strategos.  ", 2, SUFFIX2)
+    result = v.sentence("  Forensic file hashing and verification. by Strategos.  ", 2, SUFFIX2, markers=MARKERS)
     assert result.value == "Forensic file hashing and verification. by Strategos."
 
 
 def test_br14_sentence_full_stops_untouched():
-    result = v.sentence("Two stops.. by Strategos.", 2, SUFFIX2)
+    result = v.sentence("Two stops.. by Strategos.", 2, SUFFIX2, markers=MARKERS)
     assert result.value == "Two stops.. by Strategos."
 
 
@@ -167,11 +170,25 @@ def test_br14_sentence_full_stops_untouched():
     ],
 )
 def test_br14_sentence_rejects(raw, message):
-    assert v.sentence(raw, 2, SUFFIX2).error == message
+    assert v.sentence(raw, 2, SUFFIX2, markers=MARKERS).error == message
 
 
-def test_marker_check_is_not_active_yet():
-    assert v.INTERNAL_MARKER is None
+@pytest.mark.parametrize(
+    "raw",
+    [
+        f"Notes {MADE_UP_MARKER}. by Strategos.",
+        f"Notes {MADE_UP_MARKER.upper()}. by Strategos.",
+        "Notes " + MADE_UP_MARKER.replace(" ", "   ", 1) + ". by Strategos.",
+    ],
+)
+def test_sentence_with_internal_text_is_refused_without_echo(raw):
+    result = v.sentence(raw, 2, SUFFIX2, markers=MARKERS)
+    assert result.error == "The sentence contains internal-only text that must not be published."
+    assert MADE_UP_MARKER.casefold() not in result.error.casefold()
+
+
+def test_internal_marker_constant_is_gone():
+    assert not hasattr(v, "INTERNAL_MARKER")
 
 
 # --- version ------------------------------------------------------------------

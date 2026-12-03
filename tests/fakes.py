@@ -10,6 +10,15 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from kovac.core.http import HttpResponse, TransportError
+from kovac.core.markers import MarkerList
+
+# A made-up internal-only string for tests. It is not, and does not paraphrase,
+# any real one; the real list lives only on the machine that runs kovac.
+MADE_UP_MARKER = "Zebra Quill Example Notice"
+
+
+def made_up_markers() -> MarkerList:
+    return MarkerList((MADE_UP_MARKER,))
 
 
 def response(status: int, data: Any = None, headers: Mapping[str, str] | None = None) -> HttpResponse:
