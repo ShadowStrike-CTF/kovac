@@ -39,7 +39,7 @@ def test_location_is_kovac_home(tmp_path):
 
 
 def test_missing_file_is_an_empty_registry_and_is_not_created(registry):
-    assert registry.read() == (2, [])
+    assert registry.read() == (3, [])
     assert registry.all() == []
     assert registry.get("demo-tool") is None
     assert not registry.path.parent.exists()
@@ -52,7 +52,8 @@ def test_write_format(registry):
     assert "Démo Tool" in text  # stored readably, not as \u escapes
     assert "\r" not in text
     data = json.loads(text)
-    assert data["schema_version"] == 2
+    assert data["schema_version"] == 3
+    assert "inventory" not in data
     assert list(data["tools"][0]) == [
         "slug", "import_name", "display_name", "tier", "origin", "owner", "family", "public_text",
         "released_text", "rules_version", "version", "github_org", "repo", "github_url", "local_path",
@@ -139,14 +140,14 @@ def test_corrupt_registry_is_exit_11_and_never_overwritten(registry, content, re
 
 def test_newer_schema_is_exit_11(registry):
     registry.path.parent.mkdir(parents=True)
-    registry.path.write_text('{"schema_version": 3, "tools": []}', encoding="utf-8")
+    registry.path.write_text('{"schema_version": 4, "tools": []}', encoding="utf-8")
     with pytest.raises(RegistryError) as info:
         registry.all()
-    assert info.value.message == f"Registry {registry.path} was written by a newer kovac (schema 3)."
+    assert info.value.message == f"Registry {registry.path} was written by a newer kovac (schema 4)."
     assert info.value.hint == "Upgrade kovac."
     with pytest.raises(RegistryError):
         registry.upsert(_record())
-    assert "3" in registry.path.read_text(encoding="utf-8")
+    assert "4" in registry.path.read_text(encoding="utf-8")
 
 
 SCHEMA_1 = {
@@ -183,3 +184,71 @@ def test_schema_1_is_not_written_until_migrated(registry):
         registry.upsert(_record())
     assert 'entry "old-stub" has no tier, origin, owner, public_text, rules_version and must be migrated first' in info.value.message
     assert registry.path.read_text(encoding="utf-8") == original
+
+
+# --- schema 3: optional adoption keys and the inventory section -------------------------
+
+def _schema_2_file(registry: Registry) -> dict:
+    data = {"schema_version": 2, "tools": [reg.record_to_dict(_record())]}
+    registry.path.parent.mkdir(parents=True)
+    registry.path.write_text(json.dumps(data), encoding="utf-8")
+    return data
+
+
+def test_rg01_schema_2_is_read_and_written_back_as_3(registry):
+    _schema_2_file(registry)
+    schema, records = registry.read()
+    assert schema == 2
+    assert records[0].adopted is None and records[0].development is None and records[0].dev_repos is None
+    registry.upsert(_record("other-tool"))
+    data = json.loads(registry.path.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 3
+    assert [t["slug"] for t in data["tools"]] == ["demo-tool", "other-tool"]
+    assert all("adopted" not in t and "dev_repos" not in t for t in data["tools"])
+
+
+def test_rg02_optional_adoption_keys_round_trip(registry):
+    registry.upsert(_record(adopted=True, development="local", dev_repos=["/made/up/exampletool"],
+                            template_version=None))
+    data = json.loads(registry.path.read_text(encoding="utf-8"))
+    entry = data["tools"][0]
+    assert list(entry)[-3:] == ["adopted", "development", "dev_repos"]
+    assert (entry["adopted"], entry["development"], entry["dev_repos"]) == (True, "local", ["/made/up/exampletool"])
+    record = registry.get("demo-tool")
+    assert (record.adopted, record.development, record.dev_repos) == (True, "local", ["/made/up/exampletool"])
+
+
+def test_rg03_inventory_section_is_kept_by_every_entry_write(registry):
+    rows = [{"slug": "exampletool", "git": True, "development": "stub only"}]
+    registry.replace_inventory(rows)
+    assert registry.inventory() == rows
+    assert registry.all() == []
+    registry.upsert(_record())
+    assert registry.inventory() == rows
+    registry.replace_inventory([])
+    data = json.loads(registry.path.read_text(encoding="utf-8"))
+    assert data["inventory"] == []
+    assert [t["slug"] for t in data["tools"]] == ["demo-tool"]
+
+
+@pytest.mark.parametrize("inventory", ['{}', '[1]', '"x"'])
+def test_rg04_a_bad_inventory_section_is_corrupt_and_kept(registry, inventory):
+    registry.path.parent.mkdir(parents=True)
+    content = '{"schema_version": 3, "tools": [], "inventory": ' + inventory + '}'
+    registry.path.write_text(content, encoding="utf-8")
+    with pytest.raises(RegistryError) as info:
+        registry.upsert(_record())
+    assert "inventory is not a list of objects" in info.value.message
+    with pytest.raises(RegistryError):
+        registry.replace_inventory([])
+    assert registry.path.read_text(encoding="utf-8") == content
+
+
+def test_rg05_bad_dev_repos_is_corrupt(registry):
+    entry = reg.record_to_dict(_record())
+    entry["dev_repos"] = "not a list"
+    registry.path.parent.mkdir(parents=True)
+    registry.path.write_text(json.dumps({"schema_version": 3, "tools": [entry]}), encoding="utf-8")
+    with pytest.raises(RegistryError) as info:
+        registry.all()
+    assert 'dev_repos of "demo-tool" is not a list of paths' in info.value.message

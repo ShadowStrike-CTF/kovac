@@ -99,7 +99,11 @@ class HistoryEntry:
 
 @dataclass
 class StubRecord:
-    """One registry entry. Fields missing from an old (schema 1) entry are None."""
+    """One registry entry. Fields missing from an old (schema 1) entry are None.
+
+    ``adopted``, ``development`` and ``dev_repos`` are optional (schema 3): they are
+    set only on a stub taken in with ``kovac adopt`` and left out of the file otherwise.
+    """
 
     slug: str
     import_name: str | None
@@ -122,3 +126,6 @@ class StubRecord:
     last_tag: str | None
     pending: list[str] = field(default_factory=list)
     history: list[HistoryEntry] = field(default_factory=list)
+    adopted: bool | None = None
+    development: str | None = None
+    dev_repos: list[str] | None = None
