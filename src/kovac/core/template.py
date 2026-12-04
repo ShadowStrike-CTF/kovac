@@ -176,6 +176,18 @@ class TemplateSource:
 
     def render(self, spec: StubSpec, rules: BrandRules, dest: Path, markers: MarkerList) -> RenderResult:
         """Write the six stub files for ``spec`` into ``dest`` (new or empty)."""
+        output, warnings = self.render_output(spec, rules, markers)
+        return RenderResult(_write(output, dest), warnings)
+
+    def render_output(
+        self, spec: StubSpec, rules: BrandRules, markers: MarkerList, version: str | None = None
+    ) -> tuple[dict[str, bytes], list[str]]:
+        """The six stub files for ``spec``, in memory, keyed by relative path. Nothing is written.
+
+        ``version`` sets the version line instead of the rules' initial version; ``adopt``
+        uses it to render what a stub at another version should say.
+        """
+        version = rules.initial_version if version is None else version
         self.check_required(markers)
         rules.check_origin_tier(spec.origin, spec.tier)
         entry = rules.tier(spec.tier)
@@ -187,7 +199,7 @@ class TemplateSource:
             "A2": f'    {{name = "{entry.author}", email = "r@strategos.au"}}',
             "A3": public_line,
             "A4": f"# {spec.display_name} — {header}",
-            "A6": f'version = "{rules.initial_version}"',
+            "A6": f'version = "{version}"',
         }
 
         texts = {name: self._text(name) for name in SUBSTITUTED}
@@ -238,13 +250,14 @@ class TemplateSource:
         for name in VERBATIM:
             output[name] = self.members[name]
 
-        self._post_check(output, spec, rules, public_line, entry.author, entry.owner)
+        self._post_check(output, spec, rules, public_line, entry.author, entry.owner, version)
         check_internal_text(output, markers)
-        return RenderResult(_write(output, dest), warnings)
+        return output, warnings
 
     @staticmethod
     def _post_check(
-        output: dict[str, bytes], spec: StubSpec, rules: BrandRules, public_line: str, author: str, owner: str
+        output: dict[str, bytes], spec: StubSpec, rules: BrandRules, public_line: str, author: str, owner: str,
+        version: str,
     ) -> None:
         expected = sorted(
             name.replace(PACKAGE_DIR, "src/" + spec.import_name) for name in REQUIRED_FILES
@@ -267,7 +280,7 @@ class TemplateSource:
             raise error("template_output", reason=f"pyproject.toml does not parse ({exc})") from exc
         checks = {
             "project.name": (project.get("name"), spec.slug),
-            "project.version": (project.get("version"), rules.initial_version),
+            "project.version": (project.get("version"), version),
             "project.description": (project.get("description"), public_line),
             "project.authors[0].name": ((project.get("authors") or [{}])[0].get("name"), author),
         }

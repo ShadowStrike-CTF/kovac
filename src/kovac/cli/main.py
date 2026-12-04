@@ -24,6 +24,7 @@ from kovac.cli.render import (
     pypi_lines,
     table,
 )
+from kovac.core import adopt as adoption
 from kovac.core import handover as handover_file
 from kovac.core import inventory as inv
 from kovac.core import validate
@@ -164,10 +165,23 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     stock.add_argument("--record", action="store_true", help="Also write the facts to the registry's inventory section.")
     stock.add_argument("--json", action="store_true", help="Print the rows as JSON.")
 
+    take_in = commands.add_parser(
+        "adopt", help="Record a stub made before kovac in the registry, so kovac can update it (no file changes)."
+    )
+    _add_global_options(take_in, top_level=False)
+    take_in.add_argument("slug", metavar="SLUG", help="The stub to adopt.")
+    take_in.add_argument("-p", "--path", help="The stub's folder (default: STUBS_DIR/SLUG).")
+    take_in.add_argument("-t", "--tier", help="Tier 1-4, as the stub was made.")
+    take_in.add_argument("-g", "--origin", help="Origin, as listed in the brand rules.")
+    take_in.add_argument("-x", "--text", choices=("reserved", "walled"), help="The stub's public-text mode.")
+    take_in.add_argument("-y", "--yes", action="store_true", help="Answer yes to the final confirmation.")
+    take_in.add_argument("--no-input", action="store_true", help="Never ask; a missing answer stops the run.")
+    take_in.add_argument("-n", "--dry-run", action="store_true", help="Check and show the entry; write nothing.")
+
     parser.set_defaults(
         _commands={
             "version": version, "list": listing, "check": check, "new": new, "update": update,
-            "record-text": record, "inventory": stock,
+            "record-text": record, "inventory": stock, "adopt": take_in,
         }
     )
     return parser
@@ -482,6 +496,36 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
     return ExitCode.OK
 
 
+def _cmd_adopt(args, term: Terminal, env, parser, extras: dict) -> int:
+    config, markers = _writing_preflight(args, term, env)
+    rules = load_rules(config.get_path("rules_file"))
+    for message in rules.warnings:
+        term.warning(message)
+    if args.origin is not None and args.origin not in rules.accepted_origins:
+        parser.error(
+            f"argument --origin/-g: invalid choice: {args.origin!r} "
+            f"(choose from {', '.join(rules.accepted_origins)})"
+        )
+    observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
+    opts = adoption.AdoptOptions(
+        slug=args.slug, path=config.get_path("stubs_dir", args.path) if args.path else None,
+        stubs_dir=config.stubs_folder(), scan_roots=config.scan_root_paths(),
+        tier=args.tier, origin=args.origin, text=args.text, org=config.get("github_org") or "",
+        template=config.get_path("template_dir"), yes=args.yes, no_input=args.no_input, dry_run=args.dry_run,
+    )
+    # A read-only git runner and no HTTP client: adopt changes the registry only.
+    ctx = Context(
+        config=config, rules=rules, http=None, git=inv.read_only_git(env, observer),
+        registry=Registry.at_home(config.home), markers=markers, reporter=TerminalReporter(term),
+        prompter=extras.get("prompter") or TerminalPrompter(term.out, extras.get("stdin")),
+        env=env, clock=extras.get("clock") or utc_now,
+    )
+    outcome = adoption.AdoptRun(opts, ctx).run()
+    for line in outcome.lines:
+        term.line(line)
+    return outcome.exit_code
+
+
 # --- entry point ---------------------------------------------------------------------
 
 def main(
@@ -533,6 +577,8 @@ def main(
             return _cmd_record_text(args, term, env, extras)
         if args.command == "inventory":
             return _cmd_inventory(args, term, env, extras)
+        if args.command == "adopt":
+            return _cmd_adopt(args, term, env, args._commands["adopt"], extras)
         return _cmd_check(args, term, env, http)
     except SystemExit as exc:
         return int(exc.code or 0)

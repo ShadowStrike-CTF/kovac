@@ -50,6 +50,8 @@ class Terminal:
             self.err.write(f"  hint: {hint_lines[0]}\n")
             for extra in hint_lines[1:]:
                 self.err.write(extra + "\n")
+        for detail in exc.details:
+            self.err.write(detail + "\n")
 
 
 # --- check ------------------------------------------------------------------------

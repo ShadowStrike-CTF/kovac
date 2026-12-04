@@ -1,0 +1,258 @@
+# © 2026 Strategos Pty Ltd. All rights reserved.
+# Aut Viam Inveniam Aut Faciam
+"""``kovac adopt``: a stub made before kovac goes into the registry, and nothing else changes.
+
+Every folder name here is made up.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from fakes import MADE_UP_MARKER, FakeHttp
+from stubhelp import dev_repo, git_commit_all, git_stub
+from test_new import run
+
+from kovac.core.registry import Registry
+from kovac.core.stubfile import line_sha256
+
+WALLED = "ShadowStrike tool. Coming soon."
+
+
+class NoNetwork(FakeHttp):
+    def request(self, *args, **kwargs):
+        raise AssertionError("adopt made a network call")
+
+
+def adopt(argv, env, answers=()):
+    code, out, err, prompter = run(["adopt", "exampletool", *argv], env, NoNetwork(), answers=answers)
+    return code, out, err, prompter
+
+
+def stub(env, **kwargs) -> Path:
+    return git_stub(env, Path(env["KOVAC_WORKSPACE"]) / "exampletool", **kwargs)
+
+
+def registry(env) -> Registry:
+    return Registry.at_home(Path(env["KOVAC_HOME"]))
+
+
+def tree_state(folder: Path) -> dict[str, str]:
+    return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+FLAGS = ["-t", "4", "-g", "c", "-x", "walled", "-y"]
+
+
+def test_ad01_adopts_a_matching_stub_and_update_then_works(env):
+    folder = stub(env)
+    code, out, err, _ = adopt(FLAGS, env)
+    assert code == 0, err
+    assert "Adopt exampletool: every stub file matches what kovac would write." in out
+    assert "  Tier        : 4 (ShadowStrike), origin c" in out
+    assert "  GitHub      : github.com/ShadowStrike-CTF/exampletool (no origin remote yet)" in out
+    assert "kovac — adopted Example Tool (exampletool). No file was changed." in out
+    assert '  Next: "kovac update exampletool" can now change it.' in out
+    record = registry(env).get("exampletool")
+    assert (record.adopted, record.template_version, record.version, record.public_text) == (True, None, "0.0.1", "walled")
+    assert (record.tier, record.origin, record.owner, record.display_name) == (4, "c", "shadowstrike", "Example Tool")
+    assert record.local_path == str(folder.resolve()) and record.pending == []
+    assert record.development == "not checked" and record.dev_repos == []
+    assert [h.action for h in record.history] == ["adopt"]
+    assert record.history[0].commit and len(record.history[0].commit) == 40
+    data = json.loads(registry(env).path.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 3 and data["tools"][0]["adopted"] is True
+
+    code, out, err, _ = run(["update", "exampletool", "-b", "-y"], env, FakeHttp())
+    assert code == 0, err
+    assert "updated locally" in out
+    assert registry(env).get("exampletool").version == "0.0.2"
+
+
+def test_ad01b_wizard_asks_as_new_does(env):
+    stub(env)
+    code, _, err, prompter = adopt([], env, answers=["4", "c", "1", True])
+    assert code == 0, err
+    assert prompter.prompts[0].startswith("Tier:\n  1) Suite")
+    assert prompter.prompts[1].startswith("Origin:\n  1) d")
+    assert prompter.prompts[2].startswith("Public text:\n  1) walled")
+    assert prompter.prompts[3] == "Record Example Tool (exampletool) in the registry? kovac will not change any file. [y/N]: "
+
+
+def test_ad01c_ip_question_as_new_asks_it(env):
+    stub(env, tier=2)
+    code, _, err, prompter = adopt(["-t", "2", "-g", "c", "-x", "walled", "-y"], env, answers=[False])
+    assert code == 3
+    assert prompter.prompts[0].startswith("Example Tool has origin c, but Tier 2 is Strategos Pty Ltd.")
+    assert not registry(env).path.exists()
+
+
+def test_ad01d_org_from_the_origin_remote_and_development_facts(env, tmp_path):
+    root = tmp_path / "devroot"
+    dev_repo(env, root / "exampletool")
+    home = Path(env["KOVAC_HOME"])
+    (home / "config.toml").write_text(f'scan_roots = ["{root.as_posix()}"]\n', encoding="utf-8")
+    stub(env, org="Example-Org", remote="https://github.com/Example-Org/exampletool.git")
+    code, out, err, _ = adopt(FLAGS, env)
+    assert code == 0, err
+    record = registry(env).get("exampletool")
+    assert (record.github_org, record.repo) == ("Example-Org", "exampletool")
+    assert record.github_url == "https://github.com/Example-Org/exampletool"
+    assert (record.development, record.dev_repos) == ("local", [str((root / "exampletool").resolve())])
+
+
+def test_ad02_a_changed_line_is_refused_and_masked(env):
+    folder = stub(env)
+    readme = folder / "README.md"
+    readme.write_text(readme.read_text(encoding="utf-8").replace(WALLED, "Made-up hand-written text."), encoding="utf-8")
+    git_commit_all(env, folder, "test: hand edit")
+    code, out, err, _ = adopt(FLAGS, env)
+    assert code == 15
+    assert ("kovac: error: Cannot find line 3 as kovac would write it in README.md "
+            f"(expected exactly one line like: {WALLED}).") in err
+    assert "1 line(s) differ from what kovac would write for these answers:" in err
+    assert f"  README.md line 3: kovac would write: {WALLED}" in err
+    assert f"found: [masked] sha256:{line_sha256('Made-up hand-written text.'.encode())}" in err
+    assert "Made-up hand-written" not in out + err
+    assert "Nothing was written." in err
+    assert not registry(env).path.exists()
+
+
+def test_ad02b_kovac_own_rendering_is_shown_wrong_answer_named(env):
+    stub(env, mode="reserved")
+    code, _, err, _ = adopt(FLAGS, env)  # says walled; the stub is reserved
+    assert code == 15
+    assert "  README.md line 3: kovac would write: ShadowStrike tool. Coming soon." in err
+    assert "found: Reserved name — Example Tool. by ShadowStrike." in err
+    assert "If an answer was wrong (tier, origin or public text), run kovac adopt again with the right one." in err
+    assert adopt(["-t", "4", "-g", "c", "-x", "reserved", "-y"], env)[0] == 0
+
+
+def test_ad02c_missing_file_and_extra_line(env):
+    folder = stub(env)
+    (folder / "LICENSE").unlink()
+    with (folder / ".gitignore").open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write("made-up-extra\n")
+    code, _, err, _ = adopt(FLAGS, env)
+    assert code == 15
+    assert "  LICENSE: missing" in err
+    assert "kovac would write: (no line)" in err
+
+
+def test_ad03_above_0_0_x_is_adopted_with_a_warning_and_update_refuses(env):
+    stub(env, version="1.0.0")
+    code, out, err, _ = adopt(FLAGS, env)
+    assert code == 0, err
+    assert ('kovac: warning: exampletool is at 1.0.0. A stub at 0.1.0 or above needs a separate ruling; kovac will '
+            'not choose its next version. It is adopted and recorded, and "kovac update" will refuse it.') in err
+    assert '  "kovac update exampletool" will refuse it: it is at 1.0.0.' in out
+    assert registry(env).get("exampletool").version == "1.0.0"
+    code, _, err, _ = run(["update", "exampletool", "-b", "-y"], env, FakeHttp())
+    assert code == 16
+
+
+def test_ad04_already_registered_exit_13(env):
+    stub(env)
+    assert adopt(FLAGS, env)[0] == 0
+    code, _, err, _ = adopt(FLAGS, env)
+    assert code == 13
+    assert 'kovac: error: "exampletool" is already scaffolded (registry).' in err
+
+
+def test_ad05_no_marker_list_exit_14(env):
+    stub(env)
+    (Path(env["KOVAC_HOME"]) / "internal_markers.txt").unlink()
+    code, _, err, _ = adopt(FLAGS, env)
+    assert code == 14
+    assert "kovac: error: The internal-marker list" in err
+    assert not registry(env).path.exists()
+
+
+def test_ad06_no_folder_and_no_git(env):
+    code, _, err, _ = adopt(FLAGS, env)
+    folder = Path(env["KOVAC_WORKSPACE"]) / "exampletool"
+    assert code == 12
+    assert f"kovac: error: No stub folder at {folder.resolve()}." in err
+    assert "  hint: Pass --path to the stub's folder, or set stubs_dir in" in err
+    folder.mkdir(parents=True)
+    code, _, err, _ = adopt(FLAGS, env)
+    assert code == 12
+    assert f"kovac: error: {folder.resolve()} is not a git repository, so kovac cannot adopt it." in err
+
+
+def test_ad06b_path_flag(env, tmp_path):
+    other = git_stub(env, tmp_path / "elsewhere" / "Example-Folder")
+    code, _, err, _ = adopt(["-p", str(other), *FLAGS], env)
+    assert code == 0, err
+    assert registry(env).get("exampletool").local_path == str(other.resolve())
+
+
+def test_ad07_dry_run_writes_nothing(env):
+    stub(env)
+    code, out, _, _ = adopt([*FLAGS, "-n"], env)
+    assert code == 0
+    assert "Dry run: nothing was written." in out
+    assert not registry(env).path.exists()
+
+
+def test_ad08_no_input_with_a_missing_answer_exit_3(env):
+    stub(env)
+    code, _, err, _ = adopt(["-g", "c", "--no-input", "-y"], env)
+    assert code == 3
+    assert "Tier is required (missing flag --tier and --no-input is set)." in err
+
+
+def test_ad08b_no_input_without_yes_is_aborted(env):
+    stub(env)
+    code, _, _, _ = adopt(["-t", "4", "-g", "c", "--no-input"], env)
+    assert code == 130
+    assert not registry(env).path.exists()
+
+
+def test_ad09_crlf_copy_is_adopted(env):
+    folder = stub(env)
+    for path in folder.rglob("*"):
+        if path.is_file() and ".git" not in path.relative_to(folder).parts:
+            path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    code, _, err, _ = adopt(FLAGS, env)
+    assert code == 0, err
+
+
+def test_ad10_nothing_in_the_stub_changes(env):
+    folder = stub(env)
+    before = tree_state(folder)
+    assert adopt(FLAGS, env)[0] == 0
+    assert tree_state(folder) == before
+
+
+def test_ad11_internal_text_in_a_stub_is_never_shown(env):
+    folder = stub(env)
+    readme = folder / "README.md"
+    readme.write_text(readme.read_text(encoding="utf-8").replace(WALLED, MADE_UP_MARKER.upper()), encoding="utf-8")
+    code, out, err, _ = adopt(FLAGS, env)
+    assert code == 15
+    assert MADE_UP_MARKER.casefold() not in (out + err).casefold()
+    assert "[masked] sha256:" in err
+
+
+def test_ad11b_internal_text_in_the_display_name_stops_before_anything_is_shown(env):
+    folder = stub(env, display="Example Tool")
+    readme = folder / "README.md"
+    readme.write_text(readme.read_text(encoding="utf-8").replace("# Example Tool", f"# {MADE_UP_MARKER}"), encoding="utf-8")
+    code, out, err, _ = adopt(FLAGS, env)
+    assert code == 10
+    assert MADE_UP_MARKER.casefold() not in (out + err).casefold()
+
+
+def test_ad11c_internal_display_name_is_refused_before_any_prompt(env):
+    folder = stub(env)
+    readme = folder / "README.md"
+    readme.write_text(readme.read_text(encoding="utf-8").replace("# Example Tool", f"# {MADE_UP_MARKER}"), encoding="utf-8")
+    code, out, err, prompter = adopt([], env, answers=["4", "c", "1", True])
+    assert code == 10 and prompter.prompts == []
+    assert "kovac: error: README.md line 1 contains internal-only text that must not be published." in err
+    assert MADE_UP_MARKER.casefold() not in (out + err).casefold()

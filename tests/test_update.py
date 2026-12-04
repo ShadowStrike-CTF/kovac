@@ -68,7 +68,7 @@ def test_not_registered_exit_12(env):
     assert code == 12 and out == ""
     assert err == (
         'kovac: error: "exampletool" is not in kovac\'s registry.\n'
-        '  hint: Only stubs made with "kovac new" can be updated; adopting an existing stub is not built yet.\n'
+        '  hint: A stub made before kovac must be adopted first: run "kovac adopt exampletool".\n'
     )
 
 
