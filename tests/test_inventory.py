@@ -1,0 +1,233 @@
+# © 2026 Strategos Pty Ltd. All rights reserved.
+# Aut Viam Inveniam Aut Faciam
+"""The stock-take: stub folders against development repos, read only.
+
+Every folder name and note here is made up.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from stubhelp import dev_repo, git_stub
+
+from kovac.core import inventory as inv
+from kovac.core.git import GitRunner
+from kovac.core.models import HistoryEntry, StubRecord
+
+REMOTE = "https://github.com/Example-Org/exampletool.git"
+
+
+def kovac_record(slug: str, version: str = "0.0.1", action: str = "adopt", public_text: str = "walled") -> StubRecord:
+    return StubRecord(
+        slug=slug, import_name=slug.replace("-", "_"), display_name="Example Tool", tier=4, origin="c",
+        owner="shadowstrike", family=None, public_text=public_text, released_text=None, rules_version="6",
+        version=version, github_org="Example-Org", repo=slug, github_url=f"https://github.com/Example-Org/{slug}",
+        local_path=None, template_version=None, created_at="2026-12-01T10:00:00+00:00",
+        updated_at="2026-12-01T10:00:00+00:00", last_tag=None,
+        history=[HistoryEntry(action, "2026-12-01T10:00:00+00:00", version, [], None, None, "1.0.0")],
+    )
+
+
+@pytest.fixture
+def disk(tmp_path, git_env):
+    """A made-up stubs folder and scan root."""
+    stubs, root = tmp_path / "stubs", tmp_path / "devroot"
+    stubs.mkdir()
+    root.mkdir()
+    return stubs, root, git_env
+
+
+def take(stubs, roots, env, records=(), notes=None):
+    notes = notes or {}
+    return inv.take(stubs, roots, list(records), inv.read_only_git(env),
+                    note_for=lambda name: notes.get(name.casefold()))
+
+
+def by_folder(result, folder):
+    return next(row for row in result.rows if row.folder == folder)
+
+
+def test_repo_name_from_url():
+    for url in ("https://github.com/Example-Org/ExampleTool.git", "git@github.com:Example-Org/ExampleTool.git",
+                "ssh://git@github.com/Example-Org/ExampleTool/", "C:\\made\\up\\ExampleTool.git", "ExampleTool"):
+        assert inv.repo_name_from_url(url) == "ExampleTool"
+    assert inv.repo_name_from_url(None) is None
+    assert inv.repo_name_from_url("") is None
+
+
+def test_in01_groups_in_order_and_sorted(disk):
+    stubs, root, env = disk
+    for slug in ("zetatool", "exampletool", "othertool"):
+        git_stub(env, stubs / slug, slug=slug)
+    dev_repo(env, root / "thirdtool")
+    result = take(stubs, [root], env, records=[kovac_record("othertool")])
+    assert [(r.group, r.folder) for r in result.rows] == [
+        (inv.GROUP_BEFORE, "exampletool"), (inv.GROUP_BEFORE, "zetatool"),
+        (inv.GROUP_KOVAC, "othertool"),
+        (inv.GROUP_DEV, "thirdtool"),
+    ]
+
+
+def test_in02_engine_folder_is_a_dev_repo_with_no_stub(disk):
+    stubs, root, env = disk
+    git_stub(env, stubs / "exampletool")
+    dev_repo(env, root / "exampletool_engine")
+    result = take(stubs, [root], env)
+    stub = by_folder(result, "exampletool")
+    assert stub.development == inv.STUB_ONLY and stub.dev_repos == []
+    engine = by_folder(result, "exampletool_engine")
+    assert engine.group == inv.GROUP_DEV and engine.status == "no stub"
+
+
+def test_in03_name_match_ignores_case(disk):
+    stubs, root, env = disk
+    git_stub(env, stubs / "exampletool")
+    dev_repo(env, root / "ExampleTool")
+    result = take(stubs, [root], env)
+    assert by_folder(result, "exampletool").dev_repos == [str(root / "ExampleTool")]
+    assert result.group(inv.GROUP_DEV) == []
+
+
+def test_in04_local_when_the_matching_repo_has_no_remote(disk):
+    stubs, root, env = disk
+    git_stub(env, stubs / "exampletool", remote=REMOTE)
+    dev_repo(env, root / "exampletool")
+    assert by_folder(take(stubs, [root], env), "exampletool").development == inv.LOCAL
+
+
+def test_in05_cloud_when_the_stub_carries_development(disk):
+    stubs, root, env = disk
+    git_stub(env, stubs / "exampletool", extra={"src/exampletool/core.py": "x = 1\n"})
+    assert by_folder(take(stubs, [root], env), "exampletool").development == inv.CLOUD
+
+
+def test_in06_cloud_when_the_matching_repo_has_the_same_github_repo(disk):
+    stubs, root, env = disk
+    git_stub(env, stubs / "exampletool", remote=REMOTE)
+    dev_repo(env, root / "exampletool", remote="git@github.com:Example-Org/ExampleTool.git")
+    row = by_folder(take(stubs, [root], env), "exampletool")
+    assert row.development == inv.CLOUD
+    assert row.github_repo == "exampletool"
+
+
+def test_in07_local_and_cloud(disk, tmp_path):
+    stubs, root, env = disk
+    other = tmp_path / "devroot2"
+    other.mkdir()
+    git_stub(env, stubs / "exampletool", remote=REMOTE)
+    dev_repo(env, root / "exampletool")
+    dev_repo(env, other / "exampletool", remote=REMOTE)
+    row = by_folder(take(stubs, [root, other], env), "exampletool")
+    assert row.development == inv.BOTH
+    assert row.dev_repos == [str(root / "exampletool"), str(other / "exampletool")]
+
+
+def test_in08_stub_only(disk):
+    stubs, root, env = disk
+    git_stub(env, stubs / "exampletool", remote=REMOTE)
+    dev_repo(env, root / "exampletool", remote="https://github.com/Example-Org/othertool.git")
+    row = by_folder(take(stubs, [root], env), "exampletool")
+    assert row.development == inv.STUB_ONLY
+    assert row.dev_repos == [str(root / "exampletool")]
+
+
+def test_in09_no_scan_roots_is_not_checked(disk):
+    stubs, _, env = disk
+    git_stub(env, stubs / "exampletool", extra={"src/exampletool/core.py": "x = 1\n"})
+    row = by_folder(take(stubs, [], env), "exampletool")
+    assert row.development == inv.NOT_CHECKED
+    assert row.development_shown == "not checked (no scan roots)"
+
+
+def test_in10_no_git_folder_keeps_its_note_and_still_matches(disk):
+    stubs, root, env = disk
+    (stubs / "othertool").mkdir()
+    (stubs / "othertool" / "README.md").write_text("made up\n", encoding="utf-8")
+    dev_repo(env, root / "othertool")
+    result = take(stubs, [root], env, notes={"othertool": "made-up note"})
+    row = by_folder(result, "othertool")
+    assert (row.git, row.status, row.note) == (False, "no git", "made-up note")
+    assert row.status_shown == "no git — made-up note"
+    assert row.head is None and row.github_repo is None and not row.made_by_kovac
+    assert row.development == inv.LOCAL and row.dev_repos == [str(root / "othertool")]
+    assert result.recordable() == []
+
+
+def test_in10b_dev_repo_with_no_stub_shows_its_note(disk):
+    stubs, root, env = disk
+    dev_repo(env, root / "exampletool_engine")
+    row = by_folder(take(stubs, [root], env, notes={"exampletool_engine": "made-up note"}), "exampletool_engine")
+    assert row.status_shown == "no stub — made-up note"
+
+
+@pytest.mark.parametrize(
+    "file_version, record, expected",
+    [
+        ("0.0.1", None, "not adopted"),
+        ("1.0.0", None, "not adopted; at 1.0.0: 0.1.0 or above needs a separate ruling"),
+        ("0.0.1", kovac_record("exampletool"), "kovac can update it"),
+        ("0.0.2", kovac_record("exampletool"), "versions differ (registry 0.0.1, pyproject.toml 0.0.2)"),
+        ("1.0.0", kovac_record("exampletool", "1.0.0"), "at 1.0.0: 0.1.0 or above needs a separate ruling"),
+        ("0.0.1", kovac_record("exampletool", public_text="released"), "released: kovac will not update it"),
+        ("0.0.1", kovac_record("exampletool", action="update"), "not adopted"),
+    ],
+)
+def test_in11_status_reasons(disk, file_version, record, expected):
+    stubs, _, env = disk
+    git_stub(env, stubs / "exampletool", version=file_version)
+    result = take(stubs, [], env, records=[record] if record else [])
+    assert by_folder(result, "exampletool").status == expected
+
+
+def test_in11b_facts_read_from_git_and_pyproject(disk):
+    stubs, _, env = disk
+    git_stub(env, stubs / "exampletool", remote=REMOTE)
+    (stubs / "exampletool" / "README.md").write_text("changed\n", encoding="utf-8")
+    row = by_folder(take(stubs, [], env), "exampletool")
+    head = GitRunner(env).run(["log", "-1", "--format=%h"], stubs / "exampletool").stdout.strip()
+    assert (row.slug, row.version, row.head, row.commit_count, row.clean) == ("exampletool", "0.0.1", head, 1, False)
+    assert row.head_date and row.head_date[:4].isdigit()
+
+
+def test_in11c_slug_from_pyproject_not_the_folder_name(disk):
+    stubs, root, env = disk
+    git_stub(env, stubs / "Example-Folder", slug="exampletool")
+    dev_repo(env, root / "exampletool")
+    row = by_folder(take(stubs, [root], env), "Example-Folder")
+    assert row.slug == "exampletool" and row.dev_repos == [str(root / "exampletool")]
+
+
+def test_in11d_missing_folders_are_reported_not_raised(tmp_path, git_env):
+    result = take(tmp_path / "nowhere", [tmp_path / "noroot"], git_env)
+    assert not result.stubs_dir_found
+    assert result.missing_roots == [tmp_path / "noroot"]
+    assert result.rows == []
+
+
+def test_in16_nothing_in_any_repo_changes(disk):
+    stubs, root, env = disk
+    stub = git_stub(env, stubs / "exampletool", remote=REMOTE)
+    dev = dev_repo(env, root / "exampletool")
+    (stub / "README.md").write_text("changed\n", encoding="utf-8")
+
+    def state(folder):
+        files = sorted(p for p in folder.rglob("*") if p.is_file())
+        return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in files}
+
+    before = {folder: state(folder) for folder in (stub, dev)}
+    take(stubs, [root], env)
+    assert {folder: state(folder) for folder in (stub, dev)} == before
+
+
+def test_in17_every_git_call_runs_without_optional_locks(disk):
+    stubs, root, env = disk
+    git_stub(env, stubs / "exampletool")
+    dev_repo(env, root / "exampletool")
+    seen = []
+    git = inv.read_only_git(env, observer=seen.append)
+    assert git.env["GIT_OPTIONAL_LOCKS"] == "0"
+    inv.take(stubs, [root], [], git)
+    commands = {line.split()[1] for line in seen}
+    assert commands <= {"remote", "log", "rev-list", "status", "ls-files"}
