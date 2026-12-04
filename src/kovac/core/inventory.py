@@ -335,3 +335,73 @@ def facts_for(
     extra = bool(set(facts.tracked) - stub_files(slug.replace("-", "_")))
     label, matches = development(slug, facts.github_repo, extra, dev_repos, bool(scan_roots))
     return label, [str(repo.path) for repo in matches]
+
+
+# --- the table, on screen and in the inventory file -----------------------------------
+
+COLUMNS = ("SLUG", "GIT", "GITHUB REPO", "VERSION", "HEAD", "DEVELOPMENT", "DEV REPOS", "STATUS")
+FILE_COLUMNS = ("Slug", "Git", "GitHub repo", "Version", "HEAD", "Development", "Dev repos", "Status")
+FILE_PREFIX = "inventory"
+
+
+def cells(row: Row) -> tuple[str, ...]:
+    """One row as text cells; ``-`` where nothing was read."""
+    head = " ".join(part for part in (row.head, (row.head_date or "")[:10]) if part) or "-"
+    return (
+        row.slug or row.folder,
+        "yes" if row.git else "no git",
+        row.github_repo or "-",
+        row.version or "-",
+        head,
+        row.development_shown,
+        "; ".join(row.dev_repos) or "-",
+        row.status_shown,
+    )
+
+
+def file_path(handover_dir: Path, stamp: str) -> Path:
+    """``{handover_dir}/inventory.{stamp}.md``; an existing name gets ``-2``, ``-3`` and so on."""
+    path = handover_dir / f"{FILE_PREFIX}.{stamp}.md"
+    number = 2
+    while path.exists():
+        path = handover_dir / f"{FILE_PREFIX}.{stamp}-{number}.md"
+        number += 1
+    return path
+
+
+def inside_a_repo(folder: Path, result: Inventory) -> Path | None:
+    """The scanned folder that ``folder`` is, or sits inside, if any."""
+    target = folder.resolve()
+    for row in result.rows:
+        repo = row.path.resolve()
+        if target == repo or target.is_relative_to(repo):
+            return row.path
+    return None
+
+
+def _md(text: str) -> str:
+    return text.replace("|", "\\|")
+
+
+def render_markdown(result: Inventory, shown_time: str, kovac_version: str) -> str:
+    """The inventory file: the same groups and columns as the screen."""
+    roots = ", ".join(str(root) for root in result.scan_roots) or "none set"
+    out = [
+        f"# kovac inventory — {shown_time}",
+        f"kovac {kovac_version} · read only: no network call, nothing written in any repository",
+        "Internal only. Never commit this file.",
+        "",
+        f"Stubs folder: {result.stubs_dir}" + ("" if result.stubs_dir_found else " (not found)"),
+        f"Scan roots: {roots}",
+    ]
+    out += [f"Scan root not found: {root}" for root in result.missing_roots]
+    for group in GROUPS:
+        rows = result.group(group)
+        out += ["", f"## {group} ({len(rows)})"]
+        if not rows:
+            out.append("None.")
+            continue
+        out.append("| " + " | ".join(FILE_COLUMNS) + " |")
+        out.append("|" + "---|" * len(FILE_COLUMNS))
+        out += ["| " + " | ".join(_md(cell) for cell in cells(row)) + " |" for row in rows]
+    return "\n".join(out) + "\n"

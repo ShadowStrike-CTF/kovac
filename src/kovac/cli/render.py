@@ -128,9 +128,9 @@ def list_rows(records: list[StubRecord]) -> list[tuple[str, ...]]:
     return rows
 
 
-def table(rows: list[tuple[str, ...]]) -> list[str]:
-    widths = [max(len(c[i]) for c in [LIST_COLUMNS, *rows]) for i in range(len(LIST_COLUMNS))]
+def table(rows: list[tuple[str, ...]], columns: tuple[str, ...] = LIST_COLUMNS) -> list[str]:
+    widths = [max(len(c[i]) for c in [columns, *rows]) for i in range(len(columns))]
     return [
         "  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip()
-        for row in [LIST_COLUMNS, *rows]
+        for row in [columns, *rows]
     ]

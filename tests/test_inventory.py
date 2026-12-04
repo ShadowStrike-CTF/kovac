@@ -7,14 +7,20 @@ Every folder name and note here is made up.
 
 from __future__ import annotations
 
-from pathlib import Path
+import datetime
+import io
+import json
+import shutil
 
 import pytest
+from fakes import FakeHttp
 from stubhelp import dev_repo, git_stub
 
+from kovac.cli.main import main
 from kovac.core import inventory as inv
 from kovac.core.git import GitRunner
 from kovac.core.models import HistoryEntry, StubRecord
+from kovac.core.registry import Registry
 
 REMOTE = "https://github.com/Example-Org/exampletool.git"
 
@@ -231,3 +237,167 @@ def test_in17_every_git_call_runs_without_optional_locks(disk):
     inv.take(stubs, [root], [], git)
     commands = {line.split()[1] for line in seen}
     assert commands <= {"remote", "log", "rev-list", "status", "ls-files"}
+
+
+# --- the command ---------------------------------------------------------------------
+
+CLOCK = datetime.datetime(2026, 12, 4, 1, 2, 3, tzinfo=datetime.UTC)  # 12:02:03 in Sydney
+
+
+class NoNetwork(FakeHttp):
+    def request(self, *args, **kwargs):
+        raise AssertionError("inventory made a network call")
+
+
+def run_cli(argv, env, clock=CLOCK):
+    out, err = io.StringIO(), io.StringIO()
+    code = main(argv, env=env, http=NoNetwork(), out=out, err=err, clock=lambda: clock)
+    return code, out.getvalue(), err.getvalue()
+
+
+@pytest.fixture
+def cli_disk(disk, tmp_path):
+    """The made-up disk plus a kovac home with a config naming it, and no marker list."""
+    stubs, root, env = disk
+    home = tmp_path / "kovac_home"
+    home.mkdir()
+    env = {**env, "KOVAC_HOME": str(home), "KOVAC_HANDOVER_DIR": str(tmp_path / "handovers")}
+    (home / "config.toml").write_text(
+        f'stubs_dir = "{stubs.as_posix()}"\nscan_roots = ["{root.as_posix()}"]\n'
+        '[folder_notes]\nothertool = "made-up note"\n', encoding="utf-8")
+    git_stub(env, stubs / "exampletool", remote=REMOTE)
+    git_stub(env, stubs / "zetatool", slug="zetatool", version="1.0.0")
+    (stubs / "othertool").mkdir()
+    dev_repo(env, root / "exampletool")
+    dev_repo(env, root / "exampletool_engine")
+    return stubs, root, env, home
+
+
+def test_in12_table_on_screen_and_in_the_file(cli_disk, tmp_path):
+    stubs, root, env, home = cli_disk
+    code, out, err = run_cli(["inventory"], env)
+    assert code == 0, err
+    lines = out.split("\n")
+    assert lines[0] == f"Stubs folder: {stubs.resolve()}"
+    assert lines[1] == f"Scan roots: {root.resolve()}"
+    assert [line for line in lines if line and not line.startswith(" ")][2:5] == [
+        "Made before kovac (3)", "Made by kovac (0)", "Development repos with no stub (1)",
+    ]
+    assert any("exampletool" in line and "local" in line and "not adopted" in line for line in lines)
+    assert any("othertool" in line and "no git — made-up note" in line for line in lines)
+    assert any("zetatool" in line and "at 1.0.0: 0.1.0 or above needs a separate ruling" in line for line in lines)
+    assert any(line.strip().startswith("exampletool_engine") and "no stub" in line for line in lines)
+    assert 'To let kovac update a stub made before kovac, run "kovac adopt SLUG".' in lines
+    files = sorted((tmp_path / "handovers").glob("inventory.*.md"))
+    assert [f.name for f in files] == ["inventory.20261204-120203.md"]
+    assert f"Inventory file: {files[0]}" in lines
+    text = files[0].read_text(encoding="utf-8")
+    assert text.startswith("# kovac inventory — 2026-12-04 12:02 Sydney time\n")
+    assert "Internal only. Never commit this file." in text
+    assert "| Slug | Git | GitHub repo | Version | HEAD | Development | Dev repos | Status |" in text
+    assert "## Development repos with no stub (1)" in text
+    assert "no git — made-up note" in text
+    run_cli(["inventory"], env)
+    assert len(list((tmp_path / "handovers").glob("inventory.*.md"))) == 2
+
+
+def test_in12b_file_never_inside_a_repo(cli_disk):
+    stubs, _, env, _ = cli_disk
+    env = {**env, "KOVAC_HANDOVER_DIR": str(stubs / "exampletool" / "notes")}
+    code, out, err = run_cli(["inventory"], env)
+    assert code == 0
+    assert f"The inventory file was not written: {stubs / 'exampletool' / 'notes'} is inside" in err
+    assert not (stubs / "exampletool" / "notes").exists()
+    assert "Inventory file:" not in out
+
+
+def test_in09b_no_scan_roots_says_how_to_add_them(cli_disk, tmp_path):
+    stubs, _, env, home = cli_disk
+    (home / "config.toml").write_text(f'stubs_dir = "{stubs.as_posix()}"\n', encoding="utf-8")
+    code, out, _ = run_cli(["inventory"], env)
+    assert code == 0
+    assert "Scan roots: none set, so development was not checked." in out
+    assert f'  To compare with your development repos, add a line like scan_roots = ["<folder>"] to {home.resolve() / "config.toml"}.' in out
+    assert "not checked (no scan roots)" in out
+    assert "Development repos with no stub (0)" in out
+
+
+def test_in09c_flags_replace_the_config_folders(cli_disk, tmp_path):
+    stubs, root, env, _ = cli_disk
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    code, out, err = run_cli(["inventory", "--stubs-dir", str(empty), "--scan-root", str(root),
+                              "--scan-root", str(tmp_path / "missing")], env)
+    assert code == 0
+    assert f"Stubs folder: {empty.resolve()}" in out
+    assert "Made before kovac (0)" in out
+    assert f"Scan root {(tmp_path / 'missing').resolve()} does not exist; it was skipped." in err
+    assert "Development repos with no stub (2)" in out
+
+
+def test_in09d_missing_stubs_folder_says_what_to_set(cli_disk, tmp_path):
+    _, _, env, home = cli_disk
+    code, out, _ = run_cli(["inventory", "--stubs-dir", str(tmp_path / "nowhere")], env)
+    assert code == 0
+    assert f"  This folder does not exist. Set stubs_dir in {home.resolve() / 'config.toml'}, or pass --stubs-dir." in out
+
+
+def test_in13_json_rows(cli_disk):
+    _, root, env, _ = cli_disk
+    code, out, err = run_cli(["inventory", "--json"], env)
+    assert code == 0
+    rows = json.loads(out)
+    assert [(r["group"], r["folder"]) for r in rows] == [
+        ("Made before kovac", "exampletool"), ("Made before kovac", "othertool"),
+        ("Made before kovac", "zetatool"), ("Development repos with no stub", "exampletool_engine"),
+    ]
+    first = rows[0]
+    assert set(first) == {"group", "folder", "path", "slug", "git", "github_repo", "version", "head", "head_date",
+                          "commit_count", "clean", "made_by_kovac", "development", "dev_repos", "status", "note"}
+    assert (first["development"], first["dev_repos"]) == ("local", [str(root.resolve() / "exampletool")])
+    assert rows[1]["note"] == "made-up note" and rows[1]["git"] is False
+    assert "Stubs folder:" in err and "Inventory file:" in err
+
+
+def test_in14_record_writes_only_the_inventory_section(cli_disk, tmp_path):
+    _, _, env, home = cli_disk
+    registry = Registry.at_home(home)
+    code, out, _ = run_cli(["inventory", "--record"], env)
+    assert code == 0
+    rows = registry.inventory()
+    assert [r["slug"] for r in rows] == ["exampletool", "zetatool"]  # never the folder with no git
+    assert set(rows[0]) == {"slug", "path", "git", "github_repo", "version", "head", "head_date",
+                            "commit_count", "development", "dev_repos", "recorded_at"}
+    assert rows[0]["recorded_at"] == "2026-12-04T01:02:03+00:00"
+    assert registry.all() == []
+    assert f"Registry: inventory section replaced in {registry.path} (2 stub folders recorded)." in out
+    shutil.rmtree(tmp_path / "stubs" / "zetatool")
+    run_cli(["inventory", "--record"], env)
+    assert [r["slug"] for r in registry.inventory()] == ["exampletool"]
+
+
+def test_in14b_report_only_writes_no_registry(cli_disk):
+    _, _, env, home = cli_disk
+    assert run_cli(["inventory"], env)[0] == 0
+    assert not (home / "registry.json").exists()
+
+
+def test_in15_unreadable_registry_or_config(cli_disk, tmp_path):
+    _, _, env, home = cli_disk
+    (home / "registry.json").write_text("{not json", encoding="utf-8")
+    code, _, err = run_cli(["inventory", "--record"], env)
+    assert code == 11 and "is not valid JSON" in err
+    assert (home / "registry.json").read_text(encoding="utf-8") == "{not json"
+    assert not (tmp_path / "handovers").exists()
+    (home / "registry.json").unlink()
+    (home / "config.toml").write_text("scan_roots = \n", encoding="utf-8")
+    code, _, err = run_cli(["inventory"], env)
+    assert code == 14 and "is not valid TOML" in err
+
+
+def test_in18_needs_no_marker_list(cli_disk):
+    _, _, env, home = cli_disk
+    assert not (home / "internal_markers.txt").exists()
+    code, out, err = run_cli(["inventory"], env)
+    assert code == 0, err
+    assert "Internal-marker list" not in out + err

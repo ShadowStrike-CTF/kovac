@@ -45,7 +45,7 @@ def test_help_lists_only_the_built_commands(kovac_env):
     code, out, _ = run(["--help"], kovac_env)
     assert code == 0
     commands = [line.split()[0] for line in out.split("\n") if line.startswith("    ") and line[4:5].strip()]
-    assert commands == ["version", "list", "check", "new", "update", "record-text"]
+    assert commands == ["version", "list", "check", "new", "update", "record-text", "inventory"]
 
 
 def test_no_command_prints_help_and_exits_2(kovac_env):

@@ -24,6 +24,8 @@ from kovac.cli.render import (
     pypi_lines,
     table,
 )
+from kovac.core import handover as handover_file
+from kovac.core import inventory as inv
 from kovac.core import validate
 from kovac.core.config import load_config
 from kovac.core.errors import ExitCode, KovacError, error
@@ -152,10 +154,20 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     record.add_argument("--no-input", action="store_true", help="Never ask; a missing value stops the run.")
     record.add_argument("-n", "--dry-run", action="store_true", help="Show the registry change; write nothing.")
 
+    stock = commands.add_parser(
+        "inventory", help="Take stock of the stub folders and your development repos (read only)."
+    )
+    _add_global_options(stock, top_level=False)
+    stock.add_argument("--stubs-dir", help="Folder holding one folder per stub (default: config stubs_dir, then the workspace).")
+    stock.add_argument("--scan-root", action="append", metavar="PATH",
+                       help="Folder whose sub-folders are development repos; repeat for more (default: config scan_roots).")
+    stock.add_argument("--record", action="store_true", help="Also write the facts to the registry's inventory section.")
+    stock.add_argument("--json", action="store_true", help="Print the rows as JSON.")
+
     parser.set_defaults(
         _commands={
             "version": version, "list": listing, "check": check, "new": new, "update": update,
-            "record-text": record,
+            "record-text": record, "inventory": stock,
         }
     )
     return parser
@@ -406,6 +418,70 @@ def _cmd_record_text(args, term: Terminal, env, extras: dict) -> int:
     return _print_outcome(term, run_record_text(opts, ctx))
 
 
+def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
+    config = load_config(env)
+    for message in config.warnings:
+        term.warning(message)
+    registry = Registry.at_home(config.home)
+    records = registry.all()  # an unreadable registry stops here (exit 11)
+    observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
+    result = inv.take(
+        config.stubs_folder(args.stubs_dir), config.scan_root_paths(args.scan_root), records,
+        inv.read_only_git(env, observer), note_for=config.folder_note,
+    )
+    info = term.note if args.json else term.line
+    info(f"Stubs folder: {result.stubs_dir}")
+    if not result.stubs_dir_found:
+        info(f"  This folder does not exist. Set stubs_dir in {config.path}, or pass --stubs-dir.")
+    if result.scan_roots:
+        info("Scan roots: " + ", ".join(str(root) for root in result.scan_roots))
+        for root in result.missing_roots:
+            term.warning(f"Scan root {root} does not exist; it was skipped.")
+    else:
+        info("Scan roots: none set, so development was not checked.")
+        info(f'  To compare with your development repos, add a line like scan_roots = ["<folder>"] to {config.path}.')
+
+    if args.json:
+        term.line(json.dumps([row.to_json() for row in result.rows], indent=2, ensure_ascii=False))
+    else:
+        for group in inv.GROUPS:
+            rows = result.group(group)
+            term.line("")
+            term.line(f"{group} ({len(rows)})")
+            if not rows:
+                term.line("  None.")
+                continue
+            for text in table([inv.cells(row) for row in rows], inv.COLUMNS):
+                term.line(f"  {text}")
+        if any(row.git for row in result.group(inv.GROUP_BEFORE)):
+            term.line("")
+            term.line('To let kovac update a stub made before kovac, run "kovac adopt SLUG".')
+
+    clock = extras.get("clock") or utc_now
+    now = clock()
+    when = handover_file.sydney_time(now)
+    handover_dir = config.get_path("handover_dir")
+    inside = inv.inside_a_repo(handover_dir, result)
+    if inside is not None:
+        term.warning(
+            f"The inventory file was not written: {handover_dir} is inside {inside}. "
+            "Set handover_dir to a folder outside every repository."
+        )
+    else:
+        path = inv.file_path(handover_dir, when.stamp)
+        reason = handover_file.write(path, inv.render_markdown(result, when.shown, __version__))
+        if reason is None:
+            info(f"Inventory file: {path}")
+        else:
+            term.warning(f"The inventory file was not written ({reason}).")
+
+    if args.record:
+        rows = result.recordable()
+        registry.replace_inventory([row.to_record(now.isoformat(timespec="seconds")) for row in rows])
+        info(f"Registry: inventory section replaced in {registry.path} ({len(rows)} stub folders recorded).")
+    return ExitCode.OK
+
+
 # --- entry point ---------------------------------------------------------------------
 
 def main(
@@ -455,6 +531,8 @@ def main(
             return _cmd_update(args, term, env, http, extras)
         if args.command == "record-text":
             return _cmd_record_text(args, term, env, extras)
+        if args.command == "inventory":
+            return _cmd_inventory(args, term, env, extras)
         return _cmd_check(args, term, env, http)
     except SystemExit as exc:
         return int(exc.code or 0)
