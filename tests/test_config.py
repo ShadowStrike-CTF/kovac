@@ -109,3 +109,53 @@ def test_non_text_value_is_exit_14(kovac_env):
 def test_unknown_setting_name_is_a_programming_error(kovac_env):
     with pytest.raises(KeyError):
         load_config(kovac_env).get("nope")
+
+
+# --- the inventory settings ---------------------------------------------------------
+
+def test_cf01_stubs_folder_falls_back_to_the_workspace(kovac_env, tmp_path):
+    config = load_config(kovac_env)
+    assert config.get("stubs_dir") is None
+    assert config.stubs_folder() == Path.cwd().resolve()
+    env = {**kovac_env, "KOVAC_WORKSPACE": str(tmp_path / "w")}
+    assert load_config(env).stubs_folder() == (tmp_path / "w").resolve()
+    _write_config(env, f'stubs_dir = "{(tmp_path / "s").as_posix()}"\n')
+    assert load_config(env).stubs_folder() == (tmp_path / "s").resolve()
+    assert load_config(env).stubs_folder(str(tmp_path / "f")) == (tmp_path / "f").resolve()
+
+
+def test_cf02_scan_roots_from_config_or_flags(kovac_env, tmp_path):
+    assert load_config(kovac_env).scan_root_paths() == []
+    a, b = (tmp_path / "roots" / "a").as_posix(), (tmp_path / "roots" / "b").as_posix()
+    _write_config(kovac_env, f'scan_roots = ["{a}", "{b}", ""]\n')
+    config = load_config(kovac_env)
+    assert config.scan_root_paths() == [Path(a).resolve(), Path(b).resolve()]
+    assert config.scan_root_paths([str(tmp_path / "c")]) == [(tmp_path / "c").resolve()]
+    assert config.warnings == ()
+
+
+def test_cf03_folder_notes_match_ignoring_case(kovac_env):
+    _write_config(kovac_env, '[folder_notes]\nexampletool = "made-up note"\nOtherTool = "another made-up note"\n')
+    config = load_config(kovac_env)
+    assert config.folder_note("exampletool") == "made-up note"
+    assert config.folder_note("ExampleTool") == "made-up note"
+    assert config.folder_note("othertool") == "another made-up note"
+    assert config.folder_note("thirdtool") is None
+    assert config.warnings == ()
+
+
+@pytest.mark.parametrize(
+    "text, reason",
+    [
+        ('scan_roots = "one folder"\n', '"scan_roots" must be a list of text values'),
+        ("scan_roots = [1, 2]\n", '"scan_roots" must be a list of text values'),
+        ('folder_notes = "x"\n', '"folder_notes" must be a table of text values'),
+        ("[folder_notes]\nexampletool = 3\n", '"folder_notes" must be a table of text values'),
+    ],
+)
+def test_cf04_wrong_types_are_exit_14(kovac_env, text, reason):
+    _write_config(kovac_env, text)
+    with pytest.raises(ConfigError) as info:
+        load_config(kovac_env)
+    assert info.value.exit_code == 14
+    assert info.value.message.endswith(reason + ".")
