@@ -21,7 +21,7 @@ from kovac import __version__
 from kovac.core import inventory, validate
 from kovac.core.errors import ExitCode, error
 from kovac.core.models import HistoryEntry, PublicText, StubRecord, StubSpec
-from kovac.core.new import PROMPT_C2, PROMPT_ORIGIN, PROMPT_TEXT, PROMPT_TIER
+from kovac.core.new import PROMPT_C2, PROMPT_ORIGIN, PROMPT_TIER, text_prompt, tier_words
 from kovac.core.stubfile import line_sha256
 from kovac.core.template import TemplateSource
 
@@ -176,7 +176,7 @@ class AdoptRun:
             text = opts.text or rules.default_text
             validate.require(validate.text_mode(text), "Public text")
         else:
-            prompt = PROMPT_TEXT.format(author=entry.author, display=display)
+            prompt = text_prompt(rules, tier, display)
             text = self._ask(prompt, lambda raw: validate.text_mode(raw or "1"), None, "Public text", "--text")
         return tier, origin, text
 
@@ -264,7 +264,7 @@ class AdoptRun:
         for line in (
             f"Adopt {slug}: every stub file matches what kovac would write.",
             f"  Display     : {display}",
-            f"  Tier        : {tier} ({entry.author}), origin {origin}",
+            f"  Tier        : {tier_words(tier, entry)}, origin {origin}",
             f"  Public text : {text}",
             f"  Version     : {version}",
             f"  GitHub      : github.com/{org}/{repo}" + ("" if remote_url else " (no origin remote yet)"),

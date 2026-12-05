@@ -59,9 +59,35 @@ PROMPT_C2 = (
     "Has the IP been assigned to {holder} in writing? [y/N]: "
 )
 PROMPT_TEXT = (
-    'Public text:\n  1) walled   — "{author} tool. Coming soon."\n'
-    '  2) reserved — "Reserved name — {display}." (a name with no concept yet)\nChoose 1-2 [1]: '
+    'Public text:\n  1) walled   — "{walled}"\n'
+    '  2) reserved — "{reserved}" (a name with no concept yet)\nChoose 1-2 [1]: '
 )
+
+#: What each pending step key means, in the words shown on screen. The registry keeps the keys.
+PENDING_WORDS = {
+    "sdist_check": "check the sdist",
+    "github_repo": "create the GitHub repository",
+    "pypi_environment": "create the pypi environment",
+    "push": "push to GitHub",
+    "trusted_publisher": "add the trusted publisher on PyPI",
+    "tag": "push the tag",
+}
+
+
+def text_prompt(rules, tier: int, display: str) -> str:
+    """The public-text question, each choice previewed exactly as the line would be written."""
+    return PROMPT_TEXT.format(
+        walled=rules.public_line(tier, "walled", display), reserved=rules.public_line(tier, "reserved", display),
+    )
+
+
+def pending_words(keys: list[str]) -> str:
+    return ", ".join(PENDING_WORDS.get(key, key.replace("_", " ")) for key in keys)
+
+
+def tier_words(tier: int, entry) -> str:
+    """``Tier 2 (Strategos)``: the tier with the name it publishes under."""
+    return f"Tier {tier} ({entry.author})"
 PROMPT_REPO = "GitHub repository name [{slug}]: "
 PROMPT_STDLIB = "Continue with this name? [y/N]: "
 PROMPT_PROCEED = "Proceed? [y/N]: "
@@ -313,7 +339,7 @@ class NewRun:
             if opts.text is not None or opts.no_input:
                 text = opts.text or rules.default_text
             else:
-                prompt = PROMPT_TEXT.format(author=entry.author, display=display)
+                prompt = text_prompt(rules, tier, display)
                 text = self._ask(prompt, lambda raw: validate.text_mode(raw or "1"), None, "Public text", "--text")
             if opts.repo is not None or opts.no_input:
                 repo = validate.require(validate.repo(opts.repo or slug), "Repository name")
@@ -344,7 +370,7 @@ class NewRun:
             f"  Package   : {spec.slug}  (import {spec.import_name})",
             f"  Display   : {spec.display_name}",
             f"  Version   : v{self.rules.initial_version}",
-            f"  Tier      : {spec.tier} → {entry.owner} (origin {spec.origin})",
+            f"  Tier      : {tier_words(spec.tier, entry)}, origin {spec.origin}",
             f"  Public    : {public_line}",
             f"  GitHub    : github.com/{spec.org}/{spec.repo}",
             f"  Local     : {self.target}",
@@ -777,7 +803,7 @@ class NewRun:
         rules_line = f"  Rules:    brand_rules v{self.rules.rules_version}"
         if status == RunStatus.DRY_RUN:
             return [f"kovac — dry run for {spec.display_name}: nothing was written except the handover guide."]
-        pending = ", ".join(self.pending(flow))
+        pending = pending_words(self.pending(flow))
         if status == RunStatus.PREPARED:
             commit = (flow.data.get("commit") or {}).get("commit", "")
             return [

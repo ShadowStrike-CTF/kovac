@@ -170,7 +170,7 @@ def test_br12_reserved_to_walled_prepared(env):
     assert [h.action for h in record.history] == ["new", "update"]
     assert record.history[-1].changed == ["public_text", "version"] and record.history[-1].commit == git.head(stub)
 
-    assert "kovac — exampletool updated locally: public_text, version; commit " in out
+    assert "kovac — exampletool updated locally: public text, version; commit " in out
     [snapshot] = handover_files(env, "exampletool.snapshot.*")
     assert snapshot.name == "exampletool.snapshot.20261203-120703"
     sums = (snapshot / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines()
@@ -421,7 +421,7 @@ def test_up04_tag_not_typed_is_partial(env, tmp_path, typed):
         "Pushing tag v0.0.2 publishes exampletool 0.0.2 to PyPI. PyPI never takes a version twice: check that "
         "exampletool 0.0.2 is not already on PyPI. Type the tag to publish it, or press Enter to stop: "
     ]
-    assert "kovac — exampletool updated: public_text, version; tag v0.0.2 not pushed" in out
+    assert "kovac — exampletool updated: public text, version; tag v0.0.2 not pushed" in out
     report = handover_files(env, "exampletool.update-report.*.md")[0].read_text(encoding="utf-8")
     assert "status PARTIAL" in report and "Tag v0.0.2: not pushed" in report
     assert registry(env).get("exampletool").pending == ["pypi_environment", "trusted_publisher", "tag"]
@@ -432,7 +432,7 @@ def test_up04_typed_tag_is_pushed_complete(env, tmp_path):
     git = GitRunner(env)
     assert code == 0, err
     assert git.ls_remote(str(bare), "refs/tags/v0.0.2") == git.head(stub)
-    assert "kovac — exampletool updated: public_text, version; tagged v0.0.2 — publish runs via GitHub Actions" in out
+    assert "kovac — exampletool updated: public text, version; tagged v0.0.2 — publish runs via GitHub Actions" in out
     report = handover_files(env, "exampletool.update-report.*.md")[0].read_text(encoding="utf-8")
     assert "status COMPLETE" in report
     assert "Tag v0.0.2: pushed by kovac after the tag was typed at 2026-12-03 12:07 Sydney" in report

@@ -53,7 +53,7 @@ def test_ad01_adopts_a_matching_stub_and_update_then_works(env):
     code, out, err, _ = adopt(FLAGS, env)
     assert code == 0, err
     assert "Adopt exampletool: every stub file matches what kovac would write." in out
-    assert "  Tier        : 4 (ShadowStrike), origin c" in out
+    assert "  Tier        : Tier 4 (ShadowStrike), origin c" in out
     assert "  GitHub      : github.com/ShadowStrike-CTF/exampletool (no origin remote yet)" in out
     assert "kovac — adopted Example Tool (exampletool). No file was changed." in out
     assert '  Next: "kovac update exampletool" can now change it.' in out
