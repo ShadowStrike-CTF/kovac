@@ -213,12 +213,22 @@ MESSAGES: dict[str, MessageSpec] = {
     "not_registered": MessageSpec(
         ExitCode.STUB_NOT_FOUND,
         "\"{slug}\" is not in kovac's registry.",
-        'Only stubs made with "kovac new" can be updated; adopting an existing stub is not built yet.',
+        'A stub made before kovac must be adopted first: run "kovac adopt {slug}".',
     ),
     "record_not_registered": MessageSpec(
         ExitCode.STUB_NOT_FOUND,
         "\"{slug}\" is not in kovac's registry.",
-        'Only stubs made with "kovac new" can have a released sentence recorded.',
+        'A stub made before kovac must be adopted first: run "kovac adopt {slug}".',
+    ),
+    "adopt_no_folder": MessageSpec(
+        ExitCode.STUB_NOT_FOUND,
+        "No stub folder at {path}.",
+        "Pass --path to the stub's folder, or set stubs_dir in {config_path}.",
+    ),
+    "adopt_no_git": MessageSpec(
+        ExitCode.STUB_NOT_FOUND,
+        "{path} is not a git repository, so kovac cannot adopt it.",
+        "kovac adopts only a stub folder that is under git.",
     ),
     "target_exists": MessageSpec(
         ExitCode.LOCAL_CONFLICT,
@@ -279,7 +289,9 @@ MESSAGES: dict[str, MessageSpec] = {
         ExitCode.CONFIG,
         "The internal-marker list {path} is missing or empty, so kovac cannot check "
         "what it would publish.",
-        "Create it outside any repository, one string per line, then re-run.",
+        "Create it outside any repository, one string per line (a line starting with # is a "
+        "comment), then re-run. kovac cannot tell you the strings; get them from whoever keeps "
+        "your brand rules.",
     ),
     "layout_unrecognised": MessageSpec(
         ExitCode.STUB_LAYOUT,
@@ -312,11 +324,13 @@ class KovacError(Exception):
 
     exit_code: ExitCode = ExitCode.INTERNAL
 
-    def __init__(self, key: str, message: str, hint: str | None = None) -> None:
+    def __init__(self, key: str, message: str, hint: str | None = None, details: tuple[str, ...] = ()) -> None:
         super().__init__(message)
         self.key = key
         self.message = message
         self.hint = hint
+        #: Extra lines shown after the hint, for example every line that differs.
+        self.details = tuple(details)
 
 
 class InvalidInputError(KovacError):
@@ -406,9 +420,9 @@ ERROR_CLASSES: dict[ExitCode, type[KovacError]] = {
 }
 
 
-def error(key: str, **values: Any) -> KovacError:
+def error(key: str, *, details: tuple[str, ...] = (), **values: Any) -> KovacError:
     """Build the error for ``key`` with its message and hint filled in."""
     spec = MESSAGES[key]
     message = spec.text.format_map(values)
     hint = spec.hint.format_map(values) if spec.hint is not None else None
-    return ERROR_CLASSES[spec.code](key, message, hint)
+    return ERROR_CLASSES[spec.code](key, message, hint, details)

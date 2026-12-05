@@ -91,6 +91,10 @@ class UpdateOutcome:
     report_path: Path | None = None
 
 
+#: Changed fields in the words shown on screen; the registry history keeps the names.
+CHANGED_WORDS = {"public_text": "public text", "display_name": "display name", "version": "version"}
+
+
 def _stub_state(reason: str) -> KovacError:
     return error("stub_state", reason=reason)
 
@@ -655,7 +659,7 @@ class UpdateRun:
         return "done"
 
     def final_lines(self, status: RunStatus) -> list[str]:
-        slug, changed = self.record.slug, ", ".join(self.changed)
+        slug, changed = self.record.slug, ", ".join(CHANGED_WORDS.get(name, name) for name in self.changed)
         commit = (self.flow.data.get("commit") or {}).get("commit") or self.ctx.git.head(self.stub)
         if status == RunStatus.COMPLETE:
             first = f"kovac — {slug} updated: {changed}; tagged {self.tag} — publish runs via GitHub Actions"

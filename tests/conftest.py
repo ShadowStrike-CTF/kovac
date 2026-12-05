@@ -1,10 +1,12 @@
 # © 2026 Strategos Pty Ltd. All rights reserved.
 # Aut Viam Inveniam Aut Faciam
-"""Test setup, and the results file written at the end of every run.
+"""Test setup, and the results file written at the end of a run when asked.
 
-``tests/results_K2.txt`` holds one section per Python version. A run replaces
-only its own section, so one file shows the whole interpreter matrix. The earlier
-results file, ``tests/results_K1.txt``, is kept as it was.
+A plain run writes nothing, so running the tests never changes a tracked file.
+With ``KOVAC_RESULTS=1`` set, the run writes ``tests/results.txt``, which holds
+one section per Python version. A run replaces only its own section, so one file
+shows the whole interpreter matrix. The earlier results files,
+``tests/results_K1.txt`` and ``tests/results_K2.txt``, are kept as they were.
 """
 
 from __future__ import annotations
@@ -24,7 +26,9 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-RESULTS = Path(__file__).resolve().parent / "results_K2.txt"
+RESULTS = Path(__file__).resolve().parent / "results.txt"
+#: Set this environment variable to 1 to write the results file.
+RESULTS_SWITCH = "KOVAC_RESULTS"
 #: pytest version recorded in ``results_K1.txt``, shown beside this run's version.
 PYTEST_IN_K1_RESULTS = "9.2.0"
 ZIP = SRC / "kovac" / "templates" / "stub_template_v1_0_15.zip"
@@ -157,7 +161,15 @@ def _read_sections() -> dict[str, list[str]]:
     return sections
 
 
+def results_requested(env=None) -> bool:
+    """True only when the person running the tests asked for the results file."""
+    env = os.environ if env is None else env
+    return env.get(RESULTS_SWITCH) == "1"
+
+
 def pytest_terminal_summary(terminalreporter, exitstatus, config) -> None:  # noqa: ARG001
+    if not results_requested():
+        return
     sections = _read_sections()
     mine = _section(terminalreporter.stats, int(exitstatus))
     for key in [k for k in sections if k == mine[0]]:

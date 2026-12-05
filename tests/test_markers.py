@@ -37,7 +37,10 @@ def test_mk_missing_or_empty_list_exit_14(tmp_path, text):
         f"The internal-marker list {markers_path(home)} is missing or empty, so kovac "
         "cannot check what it would publish."
     )
-    assert info.value.hint == "Create it outside any repository, one string per line, then re-run."
+    assert info.value.hint == (
+        "Create it outside any repository, one string per line (a line starting with # is a comment), "
+        "then re-run. kovac cannot tell you the strings; get them from whoever keeps your brand rules."
+    )
 
 
 def test_mk_comments_blank_lines_and_outer_spaces_are_ignored(tmp_path):
@@ -97,3 +100,36 @@ def test_the_list_is_never_shown():
     markers = MarkerList((MADE_UP_MARKER,))
     assert MADE_UP_MARKER.casefold() not in repr(markers).casefold()
     assert MADE_UP_MARKER.casefold() not in str(markers).casefold()
+
+
+# --- every line a hit touches -------------------------------------------------------
+
+def test_mk10_hit_lines_on_one_line_and_across_lines():
+    markers = MarkerList((MADE_UP_MARKER,))
+    words = MADE_UP_MARKER.split(" ")
+    assert markers.hit_lines("one\ntwo") == set()
+    assert markers.hit_lines(f"one\nsee {MADE_UP_MARKER} here\nthree") == {2}
+    two = f"one\nsee {words[0]} {words[1]}\n{words[2]} {words[3]} here\nfour"
+    assert markers.hit_lines(two) == {2, 3}
+    three = f"one\n  {words[0].upper()}  \n\n{words[1]}\t{words[2]}\r\n {words[3].lower()} end\nfive"
+    assert markers.hit_lines(three) == {2, 4, 5}
+    assert markers.hit_lines(f"{MADE_UP_MARKER}\nok\n{MADE_UP_MARKER}") == {1, 3}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        MADE_UP_MARKER.replace(" ", "\n"),
+        MADE_UP_MARKER.replace(" ", "\n\n  \n"),
+        MADE_UP_MARKER.upper().replace(" ", " \r\n "),
+        "x\n" + MADE_UP_MARKER.replace(" ", "\t\n", 1) + "\ny",
+        "Exámple " + MADE_UP_MARKER,
+    ],
+)
+def test_mk11_every_whole_text_hit_withholds_at_least_one_line(text):
+    markers = MarkerList((MADE_UP_MARKER,))
+    assert markers.hit(text)
+    touched = markers.hit_lines(text)
+    assert touched
+    kept = "\n".join(line for number, line in enumerate(text.split("\n"), start=1) if number not in touched)
+    assert not markers.hit(kept)

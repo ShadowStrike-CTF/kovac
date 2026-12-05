@@ -110,7 +110,7 @@ def test_hg01_prepare_run_end_to_end(env):
 
     lines = out.rstrip("\n").split("\n")
     assert "  ✔ Initial commit" in lines and "  ✔ Record in registry" in lines
-    assert lines[-8] == "kovac — scaffold PREPARED: Example Tool (pending: github_repo, pypi_environment, push, trusted_publisher, tag)"
+    assert lines[-8] == "kovac — scaffold PREPARED: Example Tool (pending: create the GitHub repository, create the pypi environment, push to GitHub, add the trusted publisher on PyPI, push the tag)"
     [guide] = guides(env)
     assert guide.name == "exampletool.new.20261203-120203.md"
     assert lines[-1] == f"  Handover: {guide}"
@@ -167,16 +167,17 @@ def test_wizard_order_and_exact_prompts(env):
         "Display name (e.g. Canalis): ",
         "Tier:\n  1) Suite\n  2) SA Tools\n  3) CTF Line\n  4) Personal\nChoose 1-4: ",
         "Origin:\n  1) d\n  2) sa\n  3) m\n  4) c\n  5) infra  — patch-wide infrastructure\nChoose 1-5: ",
-        'Public text:\n  1) walled   — "ShadowStrike tool. Coming soon."\n  2) reserved — "Reserved name — Example Tool." (a name with no concept yet)\nChoose 1-2 [1]: ',
+        'Public text:\n  1) walled   — "ShadowStrike tool. Coming soon."\n  2) reserved — "Reserved name — Example Tool. by ShadowStrike." (a name with no concept yet)\nChoose 1-2 [1]: ',
         "GitHub repository name [exampletool]: ",
         "Proceed? [y/N]: ",
     ]
-    assert out.split("\n")[:10] == [
+    assert out.split("\n")[:11] == [
+        "Internal-marker list: 1 strings loaded.",
         "About to scaffold:",
         "  Package   : exampletool  (import exampletool)",
         "  Display   : Example Tool",
         "  Version   : v0.0.1",
-        "  Tier      : 3 → shadowstrike (origin c)",
+        "  Tier      : Tier 3 (ShadowStrike), origin c",
         "  Public    : ShadowStrike tool. Coming soon.",
         "  GitHub    : github.com/ShadowStrike-CTF/exampletool",
         f"  Local     : {stub_dir(env)}",
@@ -205,7 +206,7 @@ def test_wizard_reasks_after_each_error(env):
 def test_invalid_flag_is_reasked_in_wizard_mode(env):
     code, out, _, prompter = run(["new", "exampletool", "-d", "Bad|Name", "-t", "4", "-g", "m", "-y"], env, answers=["Example Tool", "", ""])
     assert code == 0
-    assert out.startswith("  ✘ Display name may contain letters")
+    assert out.startswith("Internal-marker list: 1 strings loaded.\n  ✘ Display name may contain letters")
     assert prompter.prompts[0] == "Display name (e.g. Canalis): "
 
 
@@ -442,10 +443,13 @@ def test_sdist_with_forbidden_member_exit_10(env):
     assert err.startswith("kovac: error: Rendered stub check failed: the sdist contains CLAUDE.md, which must never be published.")
 
 
-def test_sdist_pending_member_warns(env):
-    code, _, err, _ = run(FLAGS, env, answers=[True])
+def test_sdist_pending_member_is_one_plain_line(env):
+    code, out, err, _ = run(FLAGS, env, answers=[True])
     assert code == 0
-    assert "kovac: warning: The sdist contains .github/workflows/publish.yml, which is on the pending list." in err
+    line = ("  The sdist includes .github/workflows/publish.yml, which the brand rules list as pending. "
+            "Nothing to do now.")
+    assert out.split("\n").count(line) == 1
+    assert "pending list" not in err and "kovac: warning:" not in err
 
 
 # --- the handover guide --------------------------------------------------------------
@@ -566,7 +570,7 @@ def test_hg02_gate_declined_partial_then_resume_completes(env, tmp_path):
     assert runner.ls_remote(str(bare), "refs/heads/main") == runner.head(stub)
     assert runner.ls_remote(str(bare), "refs/tags/v0.0.1") is None
     assert out.split("\n")[out.split("\n").index("Tag not pushed. When the trusted publisher is configured, run:") + 1] == "  kovac new exampletool --resume"
-    assert "kovac — scaffold PARTIAL: Example Tool (pending: trusted_publisher, tag)" in out
+    assert "kovac — scaffold PARTIAL: Example Tool (pending: add the trusted publisher on PyPI, push the tag)" in out
     first = guides(env)[0].read_text(encoding="utf-8")
     assert first.startswith("# Example Tool stub — handover (new, PARTIAL)")
     assert "Tag v0.0.1 to publish" in first.split("## Left for you, in order")[1]
@@ -615,7 +619,7 @@ def test_environment_failure_is_a_warning_and_pending(env, tmp_path):
     code, out, err, _ = run(FLAGS + ["--full"], env, http, answers=[True, True])
     assert code == 0, err
     assert 'kovac: warning: Could not create the "pypi" environment (HTTP 422: nope). Create it manually:' in err
-    assert "kovac — scaffold PARTIAL: Example Tool (pending: pypi_environment)" in out
+    assert "kovac — scaffold PARTIAL: Example Tool (pending: create the pypi environment)" in out
     record = Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool")
     assert record.pending == ["pypi_environment"] and record.last_tag == "v0.0.1"
 

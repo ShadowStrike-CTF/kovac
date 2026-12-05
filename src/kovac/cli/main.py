@@ -24,6 +24,9 @@ from kovac.cli.render import (
     pypi_lines,
     table,
 )
+from kovac.core import adopt as adoption
+from kovac.core import handover as handover_file
+from kovac.core import inventory as inv
 from kovac.core import validate
 from kovac.core.config import load_config
 from kovac.core.errors import ExitCode, KovacError, error
@@ -53,7 +56,7 @@ def _add_global_options(parser: argparse.ArgumentParser, top_level: bool) -> Non
     )
     parser.add_argument(
         "-v", "--verbose", action="store_true", default=False if top_level else default,
-        help="Also print each HTTP method and URL (the token is never shown).",
+        help="Also print each git command, and each HTTP method and URL (the token is never shown).",
     )
     parser.add_argument(
         "--no-color", action="store_true", default=False if top_level else default,
@@ -152,10 +155,33 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     record.add_argument("--no-input", action="store_true", help="Never ask; a missing value stops the run.")
     record.add_argument("-n", "--dry-run", action="store_true", help="Show the registry change; write nothing.")
 
+    stock = commands.add_parser(
+        "inventory", help="Take stock of the stub folders and your development repos (read only)."
+    )
+    _add_global_options(stock, top_level=False)
+    stock.add_argument("--stubs-dir", help="Folder holding one folder per stub (default: config stubs_dir, then the workspace).")
+    stock.add_argument("--scan-root", action="append", metavar="PATH",
+                       help="Folder whose sub-folders are development repos; repeat for more (default: config scan_roots).")
+    stock.add_argument("--record", action="store_true", help="Also write the facts to the registry's inventory section.")
+    stock.add_argument("--json", action="store_true", help="Print the rows as JSON.")
+
+    take_in = commands.add_parser(
+        "adopt", help="Record a stub made before kovac in the registry, so kovac can update it (no file changes)."
+    )
+    _add_global_options(take_in, top_level=False)
+    take_in.add_argument("slug", metavar="SLUG", help="The stub to adopt.")
+    take_in.add_argument("-p", "--path", help="The stub's folder (default: STUBS_DIR/SLUG).")
+    take_in.add_argument("-t", "--tier", help="Tier 1-4, as the stub was made.")
+    take_in.add_argument("-g", "--origin", help="Origin, as listed in the brand rules.")
+    take_in.add_argument("-x", "--text", choices=("reserved", "walled"), help="The stub's public-text mode.")
+    take_in.add_argument("-y", "--yes", action="store_true", help="Answer yes to the final confirmation.")
+    take_in.add_argument("--no-input", action="store_true", help="Never ask; a missing answer stops the run.")
+    take_in.add_argument("-n", "--dry-run", action="store_true", help="Check and show the entry; write nothing.")
+
     parser.set_defaults(
         _commands={
             "version": version, "list": listing, "check": check, "new": new, "update": update,
-            "record-text": record,
+            "record-text": record, "inventory": stock, "adopt": take_in,
         }
     )
     return parser
@@ -271,6 +297,13 @@ def _cmd_check(args, term: Terminal, env, http: HttpClient) -> int:
     term.line(github_line(github_status, org, repo))
     if github_status.state == GitHubState.NOT_CHECKED:
         term.line(f"  To check GitHub too, set GITHUB_TOKEN to a fine-grained token with read access to {org}.")
+    try:
+        recorded = Registry.at_home(config.home).get(slug)
+    except KovacError as exc:
+        recorded = None
+        term.warning(f"The registry was not checked: {exc.message}")
+    if recorded is not None:
+        term.line('Registry: already scaffolded on this machine ("kovac list" shows it).')
     if code != ExitCode.OK:
         term.line(f"Result: {_check_reason(code, pypi_status.state, github_status)} (exit {int(code)})")
     return code
@@ -282,7 +315,7 @@ def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) 
     config = load_config(env)
     for message in config.warnings:
         term.warning(message)
-    markers = load_markers(config.home)
+    markers = _load_markers(term, config)
     trailer = check_trailer_model(config.get("trailer_model"), markers, config.path)
     observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
     git = GitRunner(env, observer=observer)
@@ -327,12 +360,19 @@ def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) 
     return _print_outcome(term, run.run())
 
 
+def _load_markers(term: Terminal, config):
+    """Load the internal-marker list and say how many strings it holds (never which)."""
+    markers = load_markers(config.home)
+    term.line(f"Internal-marker list: {len(markers)} strings loaded.")
+    return markers
+
+
 def _writing_preflight(args, term: Terminal, env):
     """What every writing command checks first: config, the marker list."""
     config = load_config(env)
     for message in config.warnings:
         term.warning(message)
-    return config, load_markers(config.home)
+    return config, _load_markers(term, config)
 
 
 def _print_outcome(term: Terminal, outcome) -> int:
@@ -406,6 +446,110 @@ def _cmd_record_text(args, term: Terminal, env, extras: dict) -> int:
     return _print_outcome(term, run_record_text(opts, ctx))
 
 
+def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
+    config = load_config(env)
+    for message in config.warnings:
+        term.warning(message)
+    registry = Registry.at_home(config.home)
+    records = registry.all()  # an unreadable registry stops here (exit 11)
+    observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
+    result = inv.take(
+        config.stubs_folder(args.stubs_dir), config.scan_root_paths(args.scan_root), records,
+        inv.read_only_git(env, observer), note_for=config.folder_note,
+    )
+    info = term.note if args.json else term.line
+    info(f"Stubs folder: {result.stubs_dir}")
+    set_stubs_dir = f'add a line like stubs_dir = "<folder>" to {config.path}, or pass --stubs-dir'
+    if not result.stubs_dir_found:
+        info(f"  This folder does not exist. To look in another one, {set_stubs_dir}.")
+    elif not any(row.group != inv.GROUP_DEV for row in result.rows):
+        info(f"  No stub folders here. If your stubs are in another folder, {set_stubs_dir}.")
+    if result.scan_roots:
+        info("Scan roots: " + ", ".join(str(root) for root in result.scan_roots))
+        for root in result.missing_roots:
+            term.warning(f"Scan root {root} does not exist; it was skipped.")
+    else:
+        info("Scan roots: none set, so development was not checked.")
+        info(f'  To compare with your development repos, add a line like scan_roots = ["<folder>"] to {config.path}.')
+    if not config.path.is_file():
+        info(f"  {config.path} does not exist yet: create it as a plain text file. "
+             "Write folder paths with / (also on Windows).")
+
+    if args.json:
+        term.line(json.dumps([row.to_json() for row in result.rows], indent=2, ensure_ascii=False))
+    else:
+        for group in inv.GROUPS:
+            rows = result.group(group)
+            term.line("")
+            term.line(f"{group} ({len(rows)})")
+            if not rows:
+                term.line("  None.")
+                continue
+            for text in table([inv.cells(row) for row in rows], inv.COLUMNS):
+                term.line(f"  {text}")
+        if any(row.git for row in result.group(inv.GROUP_BEFORE)):
+            term.line("")
+            term.line('To let kovac update a stub made before kovac, run "kovac adopt SLUG".')
+        if result.rows and not config.folder_notes:
+            term.line(f"To show a note on a folder's row, add these lines to {config.path}:")
+            term.line("  [folder_notes]")
+            term.line('  folder-name = "your note"')
+
+    clock = extras.get("clock") or utc_now
+    now = clock()
+    when = handover_file.sydney_time(now)
+    handover_dir = config.get_path("handover_dir")
+    inside = inv.inside_a_repo(handover_dir, result)
+    if inside is not None:
+        term.warning(
+            f"The inventory file was not written: {handover_dir} is inside {inside}. "
+            "Set handover_dir to a folder outside every repository."
+        )
+    else:
+        path = inv.file_path(handover_dir, when.stamp)
+        reason = handover_file.write(path, inv.render_markdown(result, when.shown, __version__))
+        if reason is None:
+            info(f"Inventory file: {path}")
+        else:
+            term.warning(f"The inventory file was not written ({reason}).")
+
+    if args.record:
+        rows = result.recordable()
+        registry.replace_inventory([row.to_record(now.isoformat(timespec="seconds")) for row in rows])
+        info(f"Registry: inventory section replaced in {registry.path} ({len(rows)} stub folders recorded).")
+    return ExitCode.OK
+
+
+def _cmd_adopt(args, term: Terminal, env, parser, extras: dict) -> int:
+    config, markers = _writing_preflight(args, term, env)
+    rules = load_rules(config.get_path("rules_file"))
+    for message in rules.warnings:
+        term.warning(message)
+    if args.origin is not None and args.origin not in rules.accepted_origins:
+        parser.error(
+            f"argument --origin/-g: invalid choice: {args.origin!r} "
+            f"(choose from {', '.join(rules.accepted_origins)})"
+        )
+    observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
+    opts = adoption.AdoptOptions(
+        slug=args.slug, path=config.get_path("stubs_dir", args.path) if args.path else None,
+        stubs_dir=config.stubs_folder(), scan_roots=config.scan_root_paths(),
+        tier=args.tier, origin=args.origin, text=args.text, org=config.get("github_org") or "",
+        template=config.get_path("template_dir"), yes=args.yes, no_input=args.no_input, dry_run=args.dry_run,
+    )
+    # A read-only git runner and no HTTP client: adopt changes the registry only.
+    ctx = Context(
+        config=config, rules=rules, http=None, git=inv.read_only_git(env, observer),
+        registry=Registry.at_home(config.home), markers=markers, reporter=TerminalReporter(term),
+        prompter=extras.get("prompter") or TerminalPrompter(term.out, extras.get("stdin")),
+        env=env, clock=extras.get("clock") or utc_now,
+    )
+    outcome = adoption.AdoptRun(opts, ctx).run()
+    for line in outcome.lines:
+        term.line(line)
+    return outcome.exit_code
+
+
 # --- entry point ---------------------------------------------------------------------
 
 def main(
@@ -455,6 +599,10 @@ def main(
             return _cmd_update(args, term, env, http, extras)
         if args.command == "record-text":
             return _cmd_record_text(args, term, env, extras)
+        if args.command == "inventory":
+            return _cmd_inventory(args, term, env, extras)
+        if args.command == "adopt":
+            return _cmd_adopt(args, term, env, args._commands["adopt"], extras)
         return _cmd_check(args, term, env, http)
     except SystemExit as exc:
         return int(exc.code or 0)

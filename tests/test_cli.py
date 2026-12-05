@@ -45,7 +45,7 @@ def test_help_lists_only_the_built_commands(kovac_env):
     code, out, _ = run(["--help"], kovac_env)
     assert code == 0
     commands = [line.split()[0] for line in out.split("\n") if line.startswith("    ") and line[4:5].strip()]
-    assert commands == ["version", "list", "check", "new", "update", "record-text"]
+    assert commands == ["version", "list", "check", "new", "update", "record-text", "inventory", "adopt"]
 
 
 def test_no_command_prints_help_and_exits_2(kovac_env):
@@ -125,11 +125,43 @@ def test_list_table_sorted_by_slug(kovac_env):
     code, out, _ = run(["list"], kovac_env)
     assert code == 0
     assert out.split("\n") == [
-        "SLUG        DISPLAY  TIER  ORIGIN  OWNER         TEXT      VERSION  UPDATED     GITHUB",
-        "alpha-stub  Démo     2     c       strategos     walled    0.0.1    2026-12-01  Example-Org/alpha-stub",
-        "zeta-stub   Démo     4     m       shadowstrike  reserved  0.0.1    2026-12-01  Example-Org/zeta-stub",
+        "SLUG        DISPLAY  TIER  ORIGIN  OWNER         TEXT      VERSION  UPDATED            GITHUB                  PENDING",
+        "alpha-stub  Démo     2     c       strategos     walled    0.0.1    2026-12-01 Sydney  Example-Org/alpha-stub  0",
+        "zeta-stub   Démo     4     m       shadowstrike  reserved  0.0.1    2026-12-01 Sydney  Example-Org/zeta-stub   0",
         "",
     ]
+
+
+def test_fx_f6_list_date_in_sydney_and_pending_shown(kovac_env):
+    # 23:30 UTC on 1 December is already 2 December in Sydney.
+    _seed(kovac_env, _record("alpha-stub", updated_at="2026-12-01T23:30:00+00:00",
+                             pending=["github_repo", "push", "tag"]))
+    out = run(["list"], kovac_env)[1].split("\n")
+    assert out[1] == ("alpha-stub  Démo     2     c       strategos  walled  0.0.1    2026-12-02 Sydney  "
+                      "Example-Org/alpha-stub (not created yet)  3")
+
+
+def test_fx_f7_check_names_a_stub_already_in_the_registry(kovac_env):
+    _seed(kovac_env, _record("alpha-stub"))
+    http = FakeHttp().add("GET", PYPI.format("alpha-stub"), response(404))
+    code, out, _ = run(["check", "alpha-stub"], kovac_env, http)
+    assert code == 0
+    assert 'Registry: already scaffolded on this machine ("kovac list" shows it).' in out
+    code, out, _ = run(["check", "alpha-stub", "--json"], kovac_env, http)
+    assert "Registry" not in out and json.loads(out)["slug"] == "alpha-stub"
+    code, out, _ = run(["check", "other-stub"], kovac_env, FakeHttp().add("GET", PYPI.format("other-stub"), response(404)))
+    assert code == 0 and "Registry:" not in out
+
+
+def test_fx_f7_unreadable_registry_is_a_warning(kovac_env):
+    home = Path(kovac_env["KOVAC_HOME"])
+    home.mkdir(parents=True)
+    (home / "registry.json").write_text("{not json", encoding="utf-8")
+    http = FakeHttp().add("GET", PYPI.format("alpha-stub"), response(404))
+    code, out, err = run(["check", "alpha-stub"], kovac_env, http)
+    assert code == 0
+    assert "kovac: warning: The registry was not checked: Registry " in err
+    assert (home / "registry.json").read_text(encoding="utf-8") == "{not json"
 
 
 def test_list_filters(kovac_env):
@@ -168,7 +200,7 @@ def test_list_schema_1_shows_question_marks(kovac_env):
     home.mkdir(parents=True)
     (home / "registry.json").write_text(json.dumps({"schema_version": 1, "tools": [{"slug": "old-stub", "display_name": "Old"}]}), encoding="utf-8")
     out = run(["list"], kovac_env)[1]
-    assert out.split("\n")[1] == "old-stub  Old      ?     ?       ?      ?     ?        ?        ?"
+    assert out.split("\n")[1] == "old-stub  Old      ?     ?       ?      ?     ?        ?        ?       0"
 
 
 def test_list_corrupt_registry_exit_11(kovac_env):

@@ -4,6 +4,11 @@
 
 The config file is ``{KOVAC_HOME}/config.toml`` and is optional. ``KOVAC_HOME``
 defaults to ``~/.kovac``. An empty string at any level counts as "not set".
+
+Besides the text settings, the file may hold ``scan_roots`` (a list of folders
+whose sub-folders are development repos) and a ``[folder_notes]`` table that
+maps a folder name to a short note. Both are read by ``inventory`` only and
+live only in the person's own config file.
 """
 
 from __future__ import annotations
@@ -31,9 +36,14 @@ KEYS: dict[str, str | None] = {
     "rules_file": "KOVAC_RULES_FILE",
     "default_branch": None,
     "handover_shell": None,
+    "stubs_dir": None,
 }
 
-PATH_KEYS = frozenset({"workspace", "handover_dir", "template_dir", "rules_file"})
+PATH_KEYS = frozenset({"workspace", "handover_dir", "template_dir", "rules_file", "stubs_dir"})
+
+#: Config keys that are not a single text value.
+SCAN_ROOTS = "scan_roots"
+FOLDER_NOTES = "folder_notes"
 
 
 def kovac_home(env: Mapping[str, str] | None = None) -> Path:
@@ -68,6 +78,8 @@ class Config:
     file_values: Mapping[str, str]
     env: Mapping[str, str]
     warnings: tuple[str, ...] = field(default=())
+    scan_roots: tuple[str, ...] = field(default=())
+    folder_notes: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def path(self) -> Path:
@@ -108,6 +120,23 @@ class Config:
         value = self.get(key, flag)
         return None if value is None else _expand(value, self.env)
 
+    def stubs_folder(self, flag: str | None = None) -> Path:
+        """The folder holding one folder per stub: flag, config ``stubs_dir``, then
+        the workspace setting (its variable, config, or the current folder)."""
+        return self.get_path("stubs_dir", flag) or self.get_path("workspace")
+
+    def scan_root_paths(self, flags: list[str] | None = None) -> list[Path]:
+        """The folders to compare with: the flags if any were given, else the config list."""
+        raw = [value for value in (flags or []) if value] or [value for value in self.scan_roots if value]
+        return [_expand(value, self.env) for value in raw]
+
+    def folder_note(self, name: str) -> str | None:
+        """The note for a folder name: an exact match first, then one ignoring case."""
+        if name in self.folder_notes:
+            return self.folder_notes[name]
+        folded = name.casefold()
+        return next((note for key, note in self.folder_notes.items() if key.casefold() == folded), None)
+
 
 def load_config(env: Mapping[str, str] | None = None) -> Config:
     """Read the optional config file. Unparseable → exit 14; unknown keys → warning."""
@@ -116,6 +145,8 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
     path = home / "config.toml"
     values: dict[str, str] = {}
     warnings: list[str] = []
+    scan_roots: tuple[str, ...] = ()
+    notes: dict[str, str] = {}
     if path.is_file():
         try:
             with path.open("rb") as handle:
@@ -125,10 +156,29 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
         except OSError as exc:
             raise error("config_parse", path=path, reason=exc.strerror or exc) from exc
         for key, value in data.items():
+            if key == SCAN_ROOTS:
+                if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+                    raise error("config_parse", path=path, reason=f'"{key}" must be a list of text values')
+                scan_roots = tuple(value)
+                continue
+            if key == FOLDER_NOTES:
+                if not isinstance(value, dict) or not all(isinstance(note, str) for note in value.values()):
+                    raise error("config_parse", path=path, reason=f'"{key}" must be a table of text values')
+                notes = dict(value)
+                for name in notes:
+                    if name in KEYS or name in (SCAN_ROOTS, FOLDER_NOTES):
+                        warnings.append(
+                            f'{path}: "{name}" is inside the [folder_notes] table, so it is read as a note, '
+                            "not as a setting. Move that line above the [folder_notes] line."
+                        )
+                continue
             if key not in KEYS:
                 warnings.append(f'{path} has an unknown key "{key}"; it is ignored.')
                 continue
             if not isinstance(value, str):
                 raise error("config_parse", path=path, reason=f'"{key}" must be a text value')
             values[key] = value
-    return Config(home=home, file_values=values, env=env, warnings=tuple(warnings))
+    return Config(
+        home=home, file_values=values, env=env, warnings=tuple(warnings),
+        scan_roots=scan_roots, folder_notes=notes,
+    )

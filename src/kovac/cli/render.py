@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import Any, TextIO
 
 from kovac.core.errors import KovacError
+from kovac.core.handover import date_shown
 from kovac.core.models import GitHubState, GitHubStatus, PyPIState, PyPIStatus, StubRecord
 from kovac.core.pypi import AVAILABLE_CAVEAT
 
@@ -15,7 +16,9 @@ RED = "\033[31m"
 YELLOW = "\033[33m"
 RESET = "\033[0m"
 
-LIST_COLUMNS = ("SLUG", "DISPLAY", "TIER", "ORIGIN", "OWNER", "TEXT", "VERSION", "UPDATED", "GITHUB")
+LIST_COLUMNS = ("SLUG", "DISPLAY", "TIER", "ORIGIN", "OWNER", "TEXT", "VERSION", "UPDATED", "GITHUB", "PENDING")
+#: Shown in the GITHUB column while creating the repository is still a pending step.
+NOT_CREATED = "(not created yet)"
 
 
 def colour_enabled(stream: TextIO, no_color: bool, env: Mapping[str, str]) -> bool:
@@ -50,6 +53,8 @@ class Terminal:
             self.err.write(f"  hint: {hint_lines[0]}\n")
             for extra in hint_lines[1:]:
                 self.err.write(extra + "\n")
+        for detail in exc.details:
+            self.err.write(detail + "\n")
 
 
 # --- check ------------------------------------------------------------------------
@@ -119,18 +124,21 @@ def list_rows(records: list[StubRecord]) -> list[tuple[str, ...]]:
     rows = []
     for r in records:
         github = f"{r.github_org}/{r.repo}" if r.github_org and r.repo else "?"
+        if "github_repo" in (r.pending or []):
+            github = f"{github} {NOT_CREATED}"
         rows.append(
             (
                 r.slug, _cell(r.display_name), _cell(r.tier), _cell(r.origin), _cell(r.owner),
-                _cell(r.public_text), _cell(r.version), (r.updated_at or "?")[:10], github,
+                _cell(r.public_text), _cell(r.version), date_shown(r.updated_at) or "?", github,
+                str(len(r.pending or [])),
             )
         )
     return rows
 
 
-def table(rows: list[tuple[str, ...]]) -> list[str]:
-    widths = [max(len(c[i]) for c in [LIST_COLUMNS, *rows]) for i in range(len(LIST_COLUMNS))]
+def table(rows: list[tuple[str, ...]], columns: tuple[str, ...] = LIST_COLUMNS) -> list[str]:
+    widths = [max(len(c[i]) for c in [columns, *rows]) for i in range(len(columns))]
     return [
         "  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip()
-        for row in [LIST_COLUMNS, *rows]
+        for row in [columns, *rows]
     ]
