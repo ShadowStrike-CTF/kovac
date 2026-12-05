@@ -165,6 +165,12 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
                 if not isinstance(value, dict) or not all(isinstance(note, str) for note in value.values()):
                     raise error("config_parse", path=path, reason=f'"{key}" must be a table of text values')
                 notes = dict(value)
+                for name in notes:
+                    if name in KEYS or name in (SCAN_ROOTS, FOLDER_NOTES):
+                        warnings.append(
+                            f'{path}: "{name}" is inside the [folder_notes] table, so it is read as a note, '
+                            "not as a setting. Move that line above the [folder_notes] line."
+                        )
                 continue
             if key not in KEYS:
                 warnings.append(f'{path} has an unknown key "{key}"; it is ignored.')

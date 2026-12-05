@@ -159,3 +159,14 @@ def test_cf04_wrong_types_are_exit_14(kovac_env, text, reason):
         load_config(kovac_env)
     assert info.value.exit_code == 14
     assert info.value.message.endswith(reason + ".")
+
+
+
+def test_hc_a_setting_inside_folder_notes_is_named(kovac_env):
+    path = _write_config(kovac_env, '[folder_notes]\nexampletool = "made-up note"\ntrailer_model = "Example Model 1"\n')
+    config = load_config(kovac_env)
+    assert config.get("trailer_model") is None
+    assert config.warnings == (
+        f'{path}: "trailer_model" is inside the [folder_notes] table, so it is read as a note, not as a '
+        "setting. Move that line above the [folder_notes] line.",
+    )
