@@ -143,12 +143,16 @@ def render(guide: Handover) -> str:
 
 
 def scrub(text: str, secrets: Iterable[str], markers: MarkerList) -> str:
-    """Replace any secret value, and withhold any line holding internal-only text."""
+    """Replace any secret value, and withhold every line that internal-only text touches,
+    including each line of a string that runs across a line break."""
     for secret in secrets:
         if secret:
             text = text.replace(secret, REDACTED)
-    lines = [WITHHELD if markers.hit(line) else line for line in text.split("\n")]
-    return "\n".join(lines)
+    lines = text.split("\n")
+    touched = markers.hit_lines(text)
+    if not touched and markers.hit(text):
+        touched = set(range(1, len(lines) + 1))  # never expected; withhold everything rather than guess
+    return "\n".join(WITHHELD if number in touched else line for number, line in enumerate(lines, start=1))
 
 
 # --- files and paths -------------------------------------------------------------------

@@ -189,3 +189,10 @@ def test_hg_quote(shell, text, expected):
 def test_hg_temp_dir_command():
     assert handover.temp_dir_command("powershell") == "cd $env:TEMP"
     assert handover.temp_dir_command("bash") == 'cd "${TMPDIR:-/tmp}"'
+
+
+def test_mk12_scrub_withholds_every_line_of_a_split_string():
+    words = MADE_UP_MARKER.split(" ")
+    text = f"one\nsee {words[0]} {words[1]}\n{words[2].upper()}\n{words[3]} here\nfive\n"
+    scrubbed = handover.scrub(text, [], made_up_markers())
+    assert scrubbed == f"one\n{handover.WITHHELD}\n{handover.WITHHELD}\n{handover.WITHHELD}\nfive\n"

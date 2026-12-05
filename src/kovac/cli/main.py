@@ -308,7 +308,7 @@ def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) 
     config = load_config(env)
     for message in config.warnings:
         term.warning(message)
-    markers = load_markers(config.home)
+    markers = _load_markers(term, config)
     trailer = check_trailer_model(config.get("trailer_model"), markers, config.path)
     observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
     git = GitRunner(env, observer=observer)
@@ -353,12 +353,19 @@ def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) 
     return _print_outcome(term, run.run())
 
 
+def _load_markers(term: Terminal, config):
+    """Load the internal-marker list and say how many strings it holds (never which)."""
+    markers = load_markers(config.home)
+    term.line(f"Internal-marker list: {len(markers)} strings loaded.")
+    return markers
+
+
 def _writing_preflight(args, term: Terminal, env):
     """What every writing command checks first: config, the marker list."""
     config = load_config(env)
     for message in config.warnings:
         term.warning(message)
-    return config, load_markers(config.home)
+    return config, _load_markers(term, config)
 
 
 def _print_outcome(term: Terminal, outcome) -> int:

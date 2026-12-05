@@ -65,7 +65,7 @@ def set_version(env, stub, registry_version, file_version):
 
 def test_not_registered_exit_12(env):
     code, out, err, _ = update(["-x", "walled", "-y"], env)
-    assert code == 12 and out == ""
+    assert code == 12 and out == "Internal-marker list: 1 strings loaded.\n"
     assert err == (
         'kovac: error: "exampletool" is not in kovac\'s registry.\n'
         '  hint: A stub made before kovac must be adopted first: run "kovac adopt exampletool".\n'
@@ -81,7 +81,7 @@ def test_up06_released_tool_exit_16_nothing_read_or_written(env):
     (stub / "README.md").unlink()  # nothing may read it
     before = sorted(p.name for p in Path(env["KOVAC_HANDOVER_DIR"]).iterdir())
     code, out, err, _ = update(["-x", "walled", "-y"], env)
-    assert code == 16 and out == ""
+    assert code == 16 and out == "Internal-marker list: 1 strings loaded.\n"
     assert err == "kovac: error: Example Tool is released. Its versions and text come from its own release, not from kovac.\n"
     assert sorted(p.name for p in Path(env["KOVAC_HANDOVER_DIR"]).iterdir()) == before
 
@@ -329,6 +329,7 @@ def test_wizard_menu_and_prompts(env):
         "Commit these changes? [y/N]: ",
     ]
     assert out.startswith(
+        "Internal-marker list: 1 strings loaded.\n"
         "Current values for exampletool:\n  Display name : Example Tool\n  Public text  : reserved\n"
         "  Released text: (none)\n  Version      : 0.0.1\n  ✘ Enter one or more of 1, 2, 3 separated by commas.\n"
     )

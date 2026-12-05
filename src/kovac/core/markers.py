@@ -10,6 +10,10 @@ writing commands before any step (exit 14).
 Matching: the text and every list string are normalised the same way (Unicode
 NFC, then ``str.casefold()``, then every run of whitespace collapsed to one
 space), then each string is looked for as a substring.
+
+The list file: UTF-8, one string per line; blank lines are skipped and a line
+starting with ``#`` is a comment, so a string that starts with ``#`` cannot be
+listed. Writing commands report only how many strings were loaded.
 """
 
 from __future__ import annotations
@@ -50,6 +54,35 @@ class MarkerList:
         """True when ``text`` holds any list string, after normalising both."""
         folded = normalise(text)
         return any(s in folded for s in self._strings)
+
+    def hit_lines(self, text: str) -> set[int]:
+        """Every line number (from 1) that any hit touches, a hit across line breaks included.
+
+        Each line is normalised on its own and the non-empty lines are joined with one
+        space, which is what normalising the whole text gives for a line break; every
+        occurrence of every list string is then mapped back to all the lines it spans.
+        """
+        pieces: list[tuple[int, int, int]] = []  # (line number, start, end) in the joined text
+        parts: list[str] = []
+        position = 0
+        for number, line in enumerate(text.split("\n"), start=1):
+            piece = normalise(line).strip(" ")
+            if not piece:
+                continue
+            if parts:
+                position += 1  # the one space a line break becomes
+            pieces.append((number, position, position + len(piece)))
+            parts.append(piece)
+            position += len(piece)
+        joined = " ".join(parts)
+        touched: set[int] = set()
+        for string in self._strings:
+            start = joined.find(string)
+            while start != -1:
+                end = start + len(string)
+                touched |= {number for number, first, last in pieces if first < end and last > start}
+                start = joined.find(string, start + 1)
+        return touched
 
     def first_hit_line(self, text: str) -> int | None:
         """Line number (from 1) where the first hit starts, or None if there is no hit.

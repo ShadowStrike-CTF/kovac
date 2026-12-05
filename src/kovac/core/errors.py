@@ -289,7 +289,9 @@ MESSAGES: dict[str, MessageSpec] = {
         ExitCode.CONFIG,
         "The internal-marker list {path} is missing or empty, so kovac cannot check "
         "what it would publish.",
-        "Create it outside any repository, one string per line, then re-run.",
+        "Create it outside any repository, one string per line (a line starting with # is a "
+        "comment), then re-run. kovac cannot tell you the strings; get them from whoever keeps "
+        "your brand rules.",
     ),
     "layout_unrecognised": MessageSpec(
         ExitCode.STUB_LAYOUT,

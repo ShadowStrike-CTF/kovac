@@ -256,3 +256,31 @@ def test_ad11c_internal_display_name_is_refused_before_any_prompt(env):
     assert code == 10 and prompter.prompts == []
     assert "kovac: error: README.md line 1 contains internal-only text that must not be published." in err
     assert MADE_UP_MARKER.casefold() not in (out + err).casefold()
+
+
+# --- the marker count, on every writing command ----------------------------------------
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["new", "exampletool", "--no-input"],
+        ["update", "exampletool", "-b", "-y"],
+        ["record-text", "exampletool", "-s", "x", "--confirm-released", "-y"],
+        ["adopt", "exampletool", *FLAGS],
+    ],
+)
+def test_mk13_writing_commands_print_the_count_only(env, argv):
+    (Path(env["KOVAC_HOME"]) / "internal_markers.txt").write_text(
+        f"# made up\n{MADE_UP_MARKER}\nsecond made-up string\n", encoding="utf-8")
+    code, out, err, _ = run(argv, env, NoNetwork())
+    assert code != 0  # each stops early here; the count comes first
+    assert out.startswith("Internal-marker list: 2 strings loaded.\n")
+    assert MADE_UP_MARKER.casefold() not in (out + err).casefold()
+    assert "second made-up" not in out + err
+
+
+@pytest.mark.parametrize("argv", [["list"], ["inventory"], ["version"]])
+def test_mk14_reading_commands_print_no_count(env, argv):
+    code, out, err, _ = run(argv, env, NoNetwork())
+    assert code == 0, err
+    assert "Internal-marker list" not in out + err

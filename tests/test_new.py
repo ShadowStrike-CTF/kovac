@@ -171,7 +171,8 @@ def test_wizard_order_and_exact_prompts(env):
         "GitHub repository name [exampletool]: ",
         "Proceed? [y/N]: ",
     ]
-    assert out.split("\n")[:10] == [
+    assert out.split("\n")[:11] == [
+        "Internal-marker list: 1 strings loaded.",
         "About to scaffold:",
         "  Package   : exampletool  (import exampletool)",
         "  Display   : Example Tool",
@@ -205,7 +206,7 @@ def test_wizard_reasks_after_each_error(env):
 def test_invalid_flag_is_reasked_in_wizard_mode(env):
     code, out, _, prompter = run(["new", "exampletool", "-d", "Bad|Name", "-t", "4", "-g", "m", "-y"], env, answers=["Example Tool", "", ""])
     assert code == 0
-    assert out.startswith("  ✘ Display name may contain letters")
+    assert out.startswith("Internal-marker list: 1 strings loaded.\n  ✘ Display name may contain letters")
     assert prompter.prompts[0] == "Display name (e.g. Canalis): "
 
 
