@@ -461,8 +461,11 @@ class NewRun:
 
     def _step_sdist(self, flow: Workflow) -> dict[str, Any]:
         result = check_sdist(self.target, self.rules.sdist_forbidden, self.rules.sdist_pending, self.deps.sdist_builder)
-        for message in result.warnings:
-            self.ctx.reporter.warning(message)
+        if result.pending:
+            self.ctx.reporter.info(
+                f"  The sdist includes {', '.join(result.pending)}, which the brand rules list as pending. "
+                "Nothing to do now."
+            )
         self.sdist_result = result
         return {"ran": result.ran, "members": list(result.members), "pending": list(result.pending)}
 

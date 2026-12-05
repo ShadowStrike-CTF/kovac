@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from kovac.core import validate
+from kovac.core.handover import date_shown
 from kovac.core.git import GitRunner
 from kovac.core.models import PublicText, StubRecord
 
@@ -346,7 +347,7 @@ FILE_PREFIX = "inventory"
 
 def cells(row: Row) -> tuple[str, ...]:
     """One row as text cells; ``-`` where nothing was read."""
-    head = " ".join(part for part in (row.head, (row.head_date or "")[:10]) if part) or "-"
+    head = " ".join(part for part in (row.head, date_shown(row.head_date)) if part) or "-"
     return (
         row.slug or row.folder,
         "yes" if row.git else "no git",

@@ -297,6 +297,13 @@ def _cmd_check(args, term: Terminal, env, http: HttpClient) -> int:
     term.line(github_line(github_status, org, repo))
     if github_status.state == GitHubState.NOT_CHECKED:
         term.line(f"  To check GitHub too, set GITHUB_TOKEN to a fine-grained token with read access to {org}.")
+    try:
+        recorded = Registry.at_home(config.home).get(slug)
+    except KovacError as exc:
+        recorded = None
+        term.warning(f"The registry was not checked: {exc.message}")
+    if recorded is not None:
+        term.line('Registry: already scaffolded on this machine ("kovac list" shows it).')
     if code != ExitCode.OK:
         term.line(f"Result: {_check_reason(code, pypi_status.state, github_status)} (exit {int(code)})")
     return code

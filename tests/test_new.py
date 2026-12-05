@@ -443,10 +443,13 @@ def test_sdist_with_forbidden_member_exit_10(env):
     assert err.startswith("kovac: error: Rendered stub check failed: the sdist contains CLAUDE.md, which must never be published.")
 
 
-def test_sdist_pending_member_warns(env):
-    code, _, err, _ = run(FLAGS, env, answers=[True])
+def test_sdist_pending_member_is_one_plain_line(env):
+    code, out, err, _ = run(FLAGS, env, answers=[True])
     assert code == 0
-    assert "kovac: warning: The sdist contains .github/workflows/publish.yml, which is on the pending list." in err
+    line = ("  The sdist includes .github/workflows/publish.yml, which the brand rules list as pending. "
+            "Nothing to do now.")
+    assert out.split("\n").count(line) == 1
+    assert "pending list" not in err and "kovac: warning:" not in err
 
 
 # --- the handover guide --------------------------------------------------------------

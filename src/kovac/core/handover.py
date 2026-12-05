@@ -58,6 +58,23 @@ def sydney_time(moment: datetime.datetime) -> LocalTime:
     return LocalTime(local, f"local time (UTC{offset[:3]}:{offset[3:]})")
 
 
+def date_shown(stamp: str | None) -> str | None:
+    """An ISO 8601 time as ``YYYY-MM-DD Sydney``: the date in the guide's zone, with its label.
+
+    Without the zone data the label is the local UTC offset, as in the guide. None when
+    the value is missing or not a time with an offset.
+    """
+    try:
+        moment = datetime.datetime.fromisoformat(stamp or "")
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        return None
+    local = sydney_time(moment)
+    label = "Sydney" if local.label == "Sydney time" else local.label
+    return f"{local.moment.strftime('%Y-%m-%d')} {label}"
+
+
 # --- the guide's content ---------------------------------------------------------------
 
 @dataclass(frozen=True)

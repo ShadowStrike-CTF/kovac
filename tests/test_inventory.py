@@ -401,3 +401,11 @@ def test_in18_needs_no_marker_list(cli_disk):
     code, out, err = run_cli(["inventory"], env)
     assert code == 0, err
     assert "Internal-marker list" not in out + err
+
+
+def test_fx_head_date_in_sydney_with_its_label(disk):
+    stubs, _, env = disk
+    env = {**env, "GIT_COMMITTER_DATE": "2026-12-01T23:30:00+00:00"}
+    git_stub(env, stubs / "exampletool")
+    row = by_folder(take(stubs, [], env), "exampletool")
+    assert inv.cells(row)[4] == f"{row.head} 2026-12-02 Sydney"
