@@ -60,7 +60,7 @@ def test_ad01_adopts_a_matching_stub_and_update_then_works(env):
     record = registry(env).get("exampletool")
     assert (record.adopted, record.template_version, record.version, record.public_text) == (True, None, "0.0.1", "walled")
     assert (record.tier, record.origin, record.owner, record.display_name) == (4, "c", "shadowstrike", "Example Tool")
-    assert record.local_path == str(folder.resolve()) and record.pending == []
+    assert record.local_path == str(folder.resolve()) and record.pending == ["github_repo", "push"]
     assert record.development == "not checked" and record.dev_repos == []
     assert [h.action for h in record.history] == ["adopt"]
     assert record.history[0].commit and len(record.history[0].commit) == 40
@@ -75,9 +75,10 @@ def test_ad01_adopts_a_matching_stub_and_update_then_works(env):
 
 def test_ad01b_wizard_asks_as_new_does(env):
     stub(env)
-    code, _, err, prompter = adopt([], env, answers=["4", "c", "1", True])
+    code, out, err, prompter = adopt([], env, answers=["4", "c", "1", True])
     assert code == 0, err
     assert prompter.prompts[0].startswith("Tier:\n  1) Suite")
+    assert "Answer as exampletool was made: kovac checks its files against these answers and changes nothing." in out
     assert prompter.prompts[1].startswith("Origin:\n  1) d")
     assert prompter.prompts[2].startswith("Public text:\n  1) walled")
     assert prompter.prompts[3] == "Record Example Tool (exampletool) in the registry? kovac will not change any file. [y/N]: "
@@ -102,6 +103,7 @@ def test_ad01d_org_from_the_origin_remote_and_development_facts(env, tmp_path):
     record = registry(env).get("exampletool")
     assert (record.github_org, record.repo) == ("Example-Org", "exampletool")
     assert record.github_url == "https://github.com/Example-Org/exampletool"
+    assert record.pending == []
     assert (record.development, record.dev_repos) == ("local", [str((root / "exampletool").resolve())])
 
 
@@ -119,6 +121,8 @@ def test_ad02_a_changed_line_is_refused_and_masked(env):
     assert f"found: [masked] sha256:{line_sha256('Made-up hand-written text.'.encode())}" in err
     assert "Made-up hand-written" not in out + err
     assert "Nothing was written." in err
+    assert ("kovac took the GitHub owner and repository ShadowStrike-CTF/exampletool from the github_org setting "
+            "and the name (no origin remote).") in err
     assert not registry(env).path.exists()
 
 
@@ -284,3 +288,16 @@ def test_mk14_reading_commands_print_no_count(env, argv):
     code, out, err, _ = run(argv, env, NoNetwork())
     assert code == 0, err
     assert "Internal-marker list" not in out + err
+
+
+def test_hc_never_pushed_stub_shows_as_not_created_in_list(env):
+    stub(env)
+    assert adopt(FLAGS, env)[0] == 0
+    code, out, _, _ = run(["list"], env, NoNetwork())
+    assert code == 0
+    assert "ShadowStrike-CTF/exampletool (not created yet)  2" in out
+
+
+def test_hc_flags_given_no_intro_line(env):
+    stub(env)
+    assert "Answer as" not in adopt(FLAGS, env)[1]

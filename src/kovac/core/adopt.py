@@ -213,6 +213,9 @@ class AdoptRun:
         org, repo = org_and_repo(remote_url, opts.org, slug)
         year = year or ctx.clock().astimezone().year
 
+        if not opts.no_input and None in (opts.tier, opts.origin, opts.text):
+            ctx.reporter.info(f"Answer as {slug} was made: kovac checks its files against these answers "
+                              "and changes nothing.")
         tier, origin, text = self._answers(display)
         entry = rules.tier(tier)
         template = TemplateSource.resolve(opts.template)
@@ -236,6 +239,8 @@ class AdoptRun:
                     *difference_lines(differences, own),
                     "Nothing was written. If an answer was wrong (tier, origin or public text), "
                     "run kovac adopt again with the right one.",
+                    f"kovac took the GitHub owner and repository {org}/{repo} from "
+                    + ("the origin remote." if remote_url else "the github_org setting and the name (no origin remote)."),
                 ),
             )
 
@@ -256,7 +261,9 @@ class AdoptRun:
             owner=entry.owner, family=None, public_text=text, released_text=None,
             rules_version=rules.rules_version, version=version, github_org=org, repo=repo,
             github_url=f"https://github.com/{org}/{repo}", local_path=str(folder.resolve()),
-            template_version=None, created_at=now, updated_at=now, last_tag=None, pending=[],
+            template_version=None, created_at=now, updated_at=now, last_tag=None,
+            # Never pushed (no origin remote): creating the repository and the push are still to do.
+            pending=[] if remote_url else ["github_repo", "push"],
             history=[HistoryEntry(COMMAND, now, version, [], commit, None, __version__)],
             adopted=True, development=development, dev_repos=dev_repos,
         )
