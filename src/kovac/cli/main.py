@@ -56,7 +56,7 @@ def _add_global_options(parser: argparse.ArgumentParser, top_level: bool) -> Non
     )
     parser.add_argument(
         "-v", "--verbose", action="store_true", default=False if top_level else default,
-        help="Also print each HTTP method and URL (the token is never shown).",
+        help="Also print each git command, and each HTTP method and URL (the token is never shown).",
     )
     parser.add_argument(
         "--no-color", action="store_true", default=False if top_level else default,

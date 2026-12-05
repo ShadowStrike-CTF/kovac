@@ -316,6 +316,14 @@ class NewRun:
                 break
             opts.slug = None
         self._check_slug_free(slug)
+        if opts.no_input:
+            # Every required field is checked before any network call starts.
+            for value, field_name, flag in (
+                (opts.display, "Display name", "--display"), (opts.tier, "Tier", "--tier"),
+                (opts.origin, "Origin", "--origin"),
+            ):
+                if value is None:
+                    raise error("missing_field", field=field_name, flag=flag)
         with ThreadPoolExecutor(max_workers=2) as pool:
             pypi_future = pool.submit(self.deps.pypi.check, slug)
             display = self._ask(PROMPT_DISPLAY, validate.display, opts.display, "Display name", "--display")
