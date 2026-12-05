@@ -459,8 +459,11 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
     )
     info = term.note if args.json else term.line
     info(f"Stubs folder: {result.stubs_dir}")
+    set_stubs_dir = f'add a line like stubs_dir = "<folder>" to {config.path}, or pass --stubs-dir'
     if not result.stubs_dir_found:
-        info(f"  This folder does not exist. Set stubs_dir in {config.path}, or pass --stubs-dir.")
+        info(f"  This folder does not exist. To look in another one, {set_stubs_dir}.")
+    elif not any(row.group != inv.GROUP_DEV for row in result.rows):
+        info(f"  No stub folders here. If your stubs are in another folder, {set_stubs_dir}.")
     if result.scan_roots:
         info("Scan roots: " + ", ".join(str(root) for root in result.scan_roots))
         for root in result.missing_roots:
@@ -468,6 +471,9 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
     else:
         info("Scan roots: none set, so development was not checked.")
         info(f'  To compare with your development repos, add a line like scan_roots = ["<folder>"] to {config.path}.')
+    if not config.path.is_file():
+        info(f"  {config.path} does not exist yet: create it as a plain text file. "
+             "Write folder paths with / (also on Windows).")
 
     if args.json:
         term.line(json.dumps([row.to_json() for row in result.rows], indent=2, ensure_ascii=False))
@@ -484,6 +490,10 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
         if any(row.git for row in result.group(inv.GROUP_BEFORE)):
             term.line("")
             term.line('To let kovac update a stub made before kovac, run "kovac adopt SLUG".')
+        if result.rows and not config.folder_notes:
+            term.line(f"To show a note on a folder's row, add these lines to {config.path}:")
+            term.line("  [folder_notes]")
+            term.line('  folder-name = "your note"')
 
     clock = extras.get("clock") or utc_now
     now = clock()

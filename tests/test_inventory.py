@@ -339,7 +339,9 @@ def test_in09d_missing_stubs_folder_says_what_to_set(cli_disk, tmp_path):
     _, _, env, home = cli_disk
     code, out, _ = run_cli(["inventory", "--stubs-dir", str(tmp_path / "nowhere")], env)
     assert code == 0
-    assert f"  This folder does not exist. Set stubs_dir in {home.resolve() / 'config.toml'}, or pass --stubs-dir." in out
+    config = home.resolve() / "config.toml"
+    assert (f'  This folder does not exist. To look in another one, add a line like stubs_dir = "<folder>" to '
+            f"{config}, or pass --stubs-dir.") in out
 
 
 def test_in13_json_rows(cli_disk):
@@ -409,3 +411,27 @@ def test_fx_head_date_in_sydney_with_its_label(disk):
     git_stub(env, stubs / "exampletool")
     row = by_folder(take(stubs, [], env), "exampletool")
     assert inv.cells(row)[4] == f"{row.head} 2026-12-02 Sydney"
+
+
+def test_hc_first_run_with_no_config_says_what_to_set(tmp_path, git_env):
+    home, here = tmp_path / "home", tmp_path / "terminal"
+    here.mkdir()
+    env = {**git_env, "KOVAC_HOME": str(home), "KOVAC_WORKSPACE": str(here)}
+    code, out, _ = run_cli(["inventory"], env)
+    assert code == 0
+    config = home.resolve() / "config.toml"
+    assert (f'  No stub folders here. If your stubs are in another folder, add a line like stubs_dir = "<folder>" '
+            f"to {config}, or pass --stubs-dir.") in out
+    assert (f"  {config} does not exist yet: create it as a plain text file. "
+            "Write folder paths with / (also on Windows).") in out
+
+
+def test_hc_folder_notes_tip_only_until_notes_exist(cli_disk):
+    _, _, env, home = cli_disk
+    tip = "To show a note on a folder's row, add these lines to"
+    assert tip not in run_cli(["inventory"], env)[1]
+    text = (home / "config.toml").read_text(encoding="utf-8").split("[folder_notes]")[0]
+    (home / "config.toml").write_text(text, encoding="utf-8")
+    out = run_cli(["inventory"], env)[1]
+    assert f"{tip} {home.resolve() / 'config.toml'}:\n  [folder_notes]\n  folder-name = \"your note\"\n" in out
+    assert "does not exist yet" not in out
