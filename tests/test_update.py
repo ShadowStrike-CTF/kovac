@@ -505,6 +505,28 @@ def test_never_pushed_stub_guide_starts_with_the_repository(env):
     assert "git remote add origin https://github.com/ShadowStrike-CTF/exampletool.git\ngit push -u origin main" in guide
 
 
+def test_sync_is_shown_as_skipped_never_done_when_the_stub_has_no_remote(env):
+    make_stub(env)
+    code, out, err, _ = update(["-x", "walled", "-y"], env)
+    assert code == 0, err
+    assert "  ↷ Sync with origin (skipped: this stub has no origin remote yet)" in out.split("\n")
+    assert "✔ Sync with origin" not in out
+    guide = handover_files(env, "exampletool.update.*.md")[-1].read_text(encoding="utf-8")
+    assert "| Sync with origin |" not in guide
+    assert "\n## Not run in this run\n- Sync with origin — skipped: this stub has no origin remote yet\n" in guide
+
+
+def test_sync_with_a_remote_is_done_and_nothing_is_listed_as_not_run(env, tmp_path):
+    stub = make_stub(env)
+    with_origin(env, tmp_path, stub)
+    code, out, err, _ = update(["-x", "walled", "-y"], env)
+    assert code == 0, err
+    assert "  ✔ Sync with origin" in out.split("\n")
+    guide = handover_files(env, "exampletool.update.*.md")[-1].read_text(encoding="utf-8")
+    assert "| Sync with origin | git status clean; main up to date at " in guide
+    assert "## Not run in this run" not in guide
+
+
 def test_diff_and_report_lines_in_line_order(env):
     make_stub(env)
     code, out, _, _ = update(["-x", "walled", "-y"], env)

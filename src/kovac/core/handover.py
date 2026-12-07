@@ -104,6 +104,8 @@ class Handover:
     when: LocalTime
     shell: str
     done: list[Done] = field(default_factory=list)
+    #: Steps not run on purpose in this run, each as "{label} — {reason}".
+    not_run: list[str] = field(default_factory=list)
     files: list[tuple[str, str]] = field(default_factory=list)
     checks: list[str] = field(default_factory=list)
     left: list[LeftStep] = field(default_factory=list)
@@ -131,6 +133,9 @@ def render(guide: Handover) -> str:
     out += [f"| {_cell(item.label)} | {_cell(item.evidence)} |" for item in guide.done]
     if not guide.done:
         out.append("| (none) | Nothing was done in this run. |")
+    if guide.not_run:
+        out += ["", "## Not run in this run"]
+        out += [f"- {line}" for line in guide.not_run]
     out += ["", "## Files", "| File | SHA-256 |", "|---|---|"]
     out += [f"| {_cell(name)} | {digest} |" for name, digest in guide.files]
     if not guide.files:

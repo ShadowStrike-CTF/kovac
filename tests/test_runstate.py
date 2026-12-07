@@ -219,6 +219,46 @@ def test_step_line_forms():
     assert step_line(Mark.FAILED, "Push to main") == "  ✘ Push to main"
     assert step_line(Mark.SKIPPED, "PyPI check") == "  ↷ PyPI check (already done)"
     assert step_line(Mark.NOT_STARTED, "Tag v0.0.1") == "  · Tag v0.0.1 (not started)"
+    assert step_line(Mark.SKIPPED, "Sync", "skipped: made-up reason") == "  ↷ Sync (skipped: made-up reason)"
+
+
+def _skipping(log, reason):
+    steps = _steps(log)
+    steps[1] = Step("two", "Label two", steps[1].run, skip=lambda flow: reason)
+    return steps
+
+
+def test_rj_a_skipped_step_is_not_run_shown_with_its_reason_and_never_done(tmp_path):
+    log, reporter = [], RecordingReporter()
+    flow = _flow(tmp_path, _skipping(log, "skipped: made-up reason"), reporter=reporter)
+    flow.run()
+    assert log == ["one", "three"]
+    assert reporter.texts("step") == ["  ✔ Label one", "  ↷ Label two (skipped: made-up reason)", "  ✔ Label three"]
+    assert [entry["step"] for entry in flow.journal.completed] == ["one", "three"]
+    assert "two" not in flow.data
+    assert flow.done_names() == ["one", "three"]
+    assert flow.not_run() == {"two": "skipped: made-up reason"}
+    assert flow.progress_lines()[2] == "  ↷ Label two (skipped: made-up reason)"
+
+
+def test_rj_a_skip_that_gives_no_reason_runs_the_step(tmp_path):
+    log = []
+    flow = _flow(tmp_path, _skipping(log, None))
+    flow.run()
+    assert log == ["one", "two", "three"]
+    assert flow.not_run() == {} and flow.done_names() == ["one", "two", "three"]
+
+
+def test_rj_resume_asks_the_skip_again(tmp_path):
+    first = _flow(tmp_path, _skipping([], "skipped: made-up reason"))
+    first.run()
+    log, reporter = [], RecordingReporter()
+    again = _flow(tmp_path, _skipping(log, None), journal=RunJournal.resume(tmp_path, "exampletool", "new"),
+                  reporter=reporter)
+    again.run()
+    assert log == ["two"]
+    assert reporter.texts("step") == ["  ↷ Label one (already done)", "  ✔ Label two", "  ↷ Label three (already done)"]
+    assert again.done_names() == ["one", "two", "three"]
 
 
 def test_iso_utc():
