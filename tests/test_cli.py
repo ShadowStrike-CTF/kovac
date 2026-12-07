@@ -530,3 +530,22 @@ def test_python_dash_m(kovac_env):
     env = {**kovac_env, "PYTHONPATH": str(ROOT / "src")}
     result = subprocess.run([sys.executable, "-m", "kovac", "version"], capture_output=True, text=True, env=env, check=False)
     assert (result.returncode, result.stdout) == (0, f"kovac {__version__}\n")
+
+
+def test_output_stays_in_order_when_piped(kovac_env, tmp_path):
+    """stdout and stderr into one pipe, with Python's default buffering: the lines
+    come out in the order kovac printed them."""
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    env = {**kovac_env, "PYTHONPATH": str(ROOT / "src"), "KOVAC_HANDOVER_DIR": str(tmp_path / "handovers")}
+    assert "PYTHONUNBUFFERED" not in env
+    result = subprocess.run(
+        [sys.executable, "-m", "kovac", "inventory", "--stubs-dir", str(stubs), "--scan-root", str(tmp_path / "nowhere")],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, check=False,
+    )
+    assert result.returncode == 0
+    lines = result.stdout.decode("utf-8").splitlines()
+    first = next(n for n, line in enumerate(lines) if line.startswith("Stubs folder:"))
+    warning = next(n for n, line in enumerate(lines) if line.startswith("kovac: warning: Scan root"))
+    assert first < warning
+    assert lines[warning - 1].startswith("Scan roots:")

@@ -581,10 +581,12 @@ def main(
     out = sys.stdout if out is None else out
     err = sys.stderr if err is None else err
     if real_streams:
+        # Line buffering keeps stdout in step with stderr when both go to one pipe or
+        # file: without it, warnings and errors land before the lines printed first.
         for stream in (sys.stdout, sys.stderr):
             reconfigure = getattr(stream, "reconfigure", None)
             if reconfigure is not None:
-                reconfigure(encoding="utf-8", errors="replace")
+                reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     env = dict(os.environ) if env is None else dict(env)
     parser = build_parser(out, err)
 
