@@ -34,6 +34,13 @@ LOCAL = "local"
 CLOUD = "cloud"
 BOTH = "local and cloud"
 STUB_ONLY = "stub only"
+#: A git stub whose matching development repos all point to another GitHub repo.
+OTHER_REPO = "found, other GitHub repo"
+#: A folder with no git for which no development repo was found.
+NONE_FOUND = "none found"
+#: A folder with no git whose matching development repos all have a remote: with
+#: no origin of its own there is nothing to compare them with.
+NOT_COMPARED = "found, not compared (no git)"
 NOT_CHECKED = "not checked"
 NOT_CHECKED_SHOWN = "not checked (no scan roots)"
 
@@ -223,9 +230,16 @@ def find_dev_repos(git: GitRunner, roots: Iterable[Path], skip: Iterable[Path] =
 
 
 def development(
-    slug: str, stub_repo: str | None, extra_tracked: bool, dev_repos: list[DevRepo], roots_given: bool
+    slug: str, stub_repo: str | None, extra_tracked: bool, dev_repos: list[DevRepo], roots_given: bool,
+    git: bool = True,
 ) -> tuple[str, list[DevRepo]]:
-    """Where development happens (``local``, ``cloud``, ``local and cloud``, ``stub only``).
+    """Where development happens, saying only what was found.
+
+    ``local``, ``cloud`` and ``local and cloud`` as before. Otherwise: for a git stub,
+    ``stub only`` when no development repo matched and ``found, other GitHub repo``
+    when the only matches point elsewhere; for a folder with no git, ``none found``
+    when nothing matched and ``found, not compared (no git)`` when every match has a
+    remote (the folder has no origin to compare it with).
 
     A development repo matches only when its folder name equals the slug, ignoring case.
     """
@@ -240,7 +254,9 @@ def development(
         return LOCAL, matches
     if cloud:
         return CLOUD, matches
-    return STUB_ONLY, matches
+    if not git:
+        return (NOT_COMPARED if matches else NONE_FOUND), matches
+    return (OTHER_REPO if matches else STUB_ONLY), matches
 
 
 def made_by_kovac(record: StubRecord | None) -> bool:
@@ -309,7 +325,7 @@ def take(
                 row.status += f"; git could not read it ({facts.problem})"
         else:
             row.status = NO_GIT
-        row.development, matches = development(slug, row.github_repo, extra, dev_repos, roots_given)
+        row.development, matches = development(slug, row.github_repo, extra, dev_repos, roots_given, git=is_git)
         row.dev_repos = [str(repo.path) for repo in matches]
         matched |= {repo.path for repo in matches}
         rows.append(row)

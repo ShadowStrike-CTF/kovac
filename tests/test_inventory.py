@@ -130,13 +130,37 @@ def test_in07_local_and_cloud(disk, tmp_path):
     assert row.dev_repos == [str(root / "exampletool"), str(other / "exampletool")]
 
 
-def test_in08_stub_only(disk):
+def test_in08_a_match_on_another_github_repo_is_named_never_stub_only(disk):
     stubs, root, env = disk
     git_stub(env, stubs / "exampletool", remote=REMOTE)
     dev_repo(env, root / "exampletool", remote="https://github.com/Example-Org/othertool.git")
     row = by_folder(take(stubs, [root], env), "exampletool")
-    assert row.development == inv.STUB_ONLY
+    assert row.development == inv.OTHER_REPO == "found, other GitHub repo"
     assert row.dev_repos == [str(root / "exampletool")]
+
+
+def test_stub_only_means_no_development_repo_was_found(disk):
+    stubs, root, env = disk
+    git_stub(env, stubs / "exampletool", remote=REMOTE)
+    row = by_folder(take(stubs, [root], env), "exampletool")
+    assert (row.development, row.dev_repos) == (inv.STUB_ONLY, [])
+
+
+def test_no_git_folder_with_nothing_found_is_none_found_never_stub_only(disk):
+    stubs, root, env = disk
+    (stubs / "othertool").mkdir()
+    row = by_folder(take(stubs, [root], env), "othertool")
+    assert (row.git, row.status) == (False, "no git")
+    assert (row.development, row.dev_repos) == (inv.NONE_FOUND, []) and row.development == "none found"
+
+
+def test_no_git_folder_whose_match_has_a_remote_is_found_not_compared(disk):
+    stubs, root, env = disk
+    (stubs / "othertool").mkdir()
+    dev_repo(env, root / "othertool", remote="https://github.com/Example-Org/othertool.git")
+    row = by_folder(take(stubs, [root], env), "othertool")
+    assert row.development == inv.NOT_COMPARED == "found, not compared (no git)"
+    assert row.dev_repos == [str(root / "othertool")]
 
 
 def test_in09_no_scan_roots_is_not_checked(disk):
@@ -271,6 +295,16 @@ def cli_disk(disk, tmp_path):
     dev_repo(env, root / "exampletool")
     dev_repo(env, root / "exampletool_engine")
     return stubs, root, env, home
+
+
+def test_no_git_row_on_screen_says_no_git_and_none_found(cli_disk):
+    _, _, env, _ = cli_disk
+    code, out, err = run_cli(["inventory"], env)
+    assert code == 0, err
+    [row] = [line.split() for line in out.split("\n") if line.strip().startswith("othertool")]
+    assert row[:3] == ["othertool", "no", "git"]
+    line = next(line for line in out.split("\n") if line.strip().startswith("othertool"))
+    assert "  none found  " in line and "stub only" not in line
 
 
 def test_in12_table_on_screen_and_in_the_file(cli_disk, tmp_path):
