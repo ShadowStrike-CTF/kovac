@@ -516,6 +516,31 @@ def test_hg08_dry_run_writes_only_the_guide(env):
     assert titles == ["Generate stub (planned)", "Sdist check (planned)", "Initial commit (planned)", "Record in registry (planned)"]
 
 
+def test_github_check_without_a_token_is_shown_as_not_checked_never_done(env):
+    assert "GITHUB_TOKEN" not in env
+    http = pypi_free()
+    code, out, err, _ = run(FLAGS, env, http, answers=[True])
+    assert code == 0, err
+    assert "  ↷ GitHub check (not checked: GITHUB_TOKEN is not set)" in out.split("\n")
+    assert "✔ GitHub check" not in out
+    assert [c.url for c in http.calls] == [PYPI.format("exampletool")]
+    [guide] = guides(env)
+    text = guide.read_text(encoding="utf-8")
+    assert "| GitHub check |" not in text
+    assert "\n## Not run in this run\n- GitHub check — not checked: GITHUB_TOKEN is not set\n" in text
+
+
+def test_dry_run_github_check_without_a_token_is_shown_as_not_checked(env):
+    http = pypi_free()
+    code, out, err, _ = run(FLAGS + ["-n"], env, http, answers=[True])
+    assert code == 0, err
+    assert "  ↷ GitHub check (not checked: GITHUB_TOKEN is not set)" in out.split("\n")
+    assert "✔ GitHub check" not in out and "  ✔ PyPI check" in out.split("\n")
+    assert [c.url for c in http.calls] == [PYPI.format("exampletool")]
+    [guide] = guides(env)
+    assert "| GitHub check |" not in guide.read_text(encoding="utf-8")
+
+
 # --- BR-01 through the command -------------------------------------------------------
 
 @pytest.mark.parametrize(("key", "expected"), list(REAL_STUBS.items()), ids=["jobboard", "serenus"])
