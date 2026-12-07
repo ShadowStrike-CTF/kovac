@@ -132,6 +132,35 @@ def test_list_table_sorted_by_slug(kovac_env):
     ]
 
 
+def test_list_on_a_narrow_screen_shows_one_block_per_stub(kovac_env):
+    _seed(kovac_env, _record("zeta-stub", tier=4, origin="m", owner="shadowstrike", public_text="reserved"), _record("alpha-stub"))
+    out, err = io.StringIO(), io.StringIO()
+    assert main(["list"], env=kovac_env, http=FakeHttp(), out=out, err=err, width=80) == 0
+    lines = out.getvalue().split("\n")
+    assert lines[:12] == [
+        "alpha-stub",
+        "  Display:  Démo",
+        "  Tier:     2",
+        "  Origin:   c",
+        "  Owner:    strategos",
+        "  Text:     walled",
+        "  Version:  0.0.1",
+        "  Updated:  2026-12-01 Sydney",
+        "  GitHub:   Example-Org/alpha-stub",
+        "  Pending:  0",
+        "",
+        "zeta-stub",
+    ]
+    assert max(len(line) for line in lines) <= 80
+
+
+def test_list_on_a_wide_screen_keeps_the_table(kovac_env):
+    _seed(kovac_env, _record("alpha-stub"))
+    out, err = io.StringIO(), io.StringIO()
+    assert main(["list"], env=kovac_env, http=FakeHttp(), out=out, err=err, width=200) == 0
+    assert out.getvalue().split("\n")[0].startswith("SLUG        DISPLAY  TIER")
+
+
 def test_fx_f6_list_date_in_sydney_and_pending_shown(kovac_env):
     # 23:30 UTC on 1 December is already 2 December in Sydney.
     _seed(kovac_env, _record("alpha-stub", updated_at="2026-12-01T23:30:00+00:00",

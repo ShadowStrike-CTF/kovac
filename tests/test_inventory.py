@@ -297,6 +297,26 @@ def cli_disk(disk, tmp_path):
     return stubs, root, env, home
 
 
+def test_inventory_on_a_narrow_screen_shows_one_block_per_row(cli_disk):
+    _, _, env, _ = cli_disk
+    out, err = io.StringIO(), io.StringIO()
+    assert main(["inventory"], env=env, http=NoNetwork(), out=out, err=err, clock=lambda: CLOCK, width=80) == 0
+    lines = out.getvalue().split("\n")
+    start = lines.index("  othertool")
+    assert lines[start:start + 9] == [
+        "  othertool",
+        "    Git:          no git",
+        "    GitHub repo:  -",
+        "    Version:      -",
+        "    HEAD:         -",
+        "    Development:  none found",
+        "    Dev repos:    -",
+        "    Status:       no git — made-up note",
+        "",
+    ]
+    assert not any(line.lstrip().startswith("SLUG ") for line in lines)
+
+
 def test_no_git_row_on_screen_says_no_git_and_none_found(cli_disk):
     _, _, env, _ = cli_disk
     code, out, err = run_cli(["inventory"], env)
