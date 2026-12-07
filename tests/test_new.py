@@ -172,7 +172,7 @@ def test_wizard_order_and_exact_prompts(env):
         "Proceed? [y/N]: ",
     ]
     assert out.split("\n")[:11] == [
-        "Internal-marker list: 1 strings loaded.",
+        "Internal-marker list: 1 string loaded.",
         "About to scaffold:",
         "  Package   : exampletool  (import exampletool)",
         "  Display   : Example Tool",
@@ -206,7 +206,7 @@ def test_wizard_reasks_after_each_error(env):
 def test_invalid_flag_is_reasked_in_wizard_mode(env):
     code, out, _, prompter = run(["new", "exampletool", "-d", "Bad|Name", "-t", "4", "-g", "m", "-y"], env, answers=["Example Tool", "", ""])
     assert code == 0
-    assert out.startswith("Internal-marker list: 1 strings loaded.\n  ✘ Display name may contain letters")
+    assert out.startswith("Internal-marker list: 1 string loaded.\n  ✘ Display name may contain letters")
     assert prompter.prompts[0] == "Display name (e.g. Canalis): "
 
 
@@ -302,8 +302,9 @@ def test_trailer_unset_exit_14(env):
     assert code == 14
     assert err.split("\n")[:2] == [
         "kovac: error: Commit trailer model is not configured.",
-        f"  hint: Add this line to {Path(env['KOVAC_HOME']) / 'config.toml'}: "
-        'trailer_model = "<model name from your commit-trailer standard>"',
+        "  hint: kovac ends every commit message it makes with a Co-Authored-By line that names this model. "
+        f"Add this line to {Path(env['KOVAC_HOME']) / 'config.toml'}: "
+        'trailer_model = "<model name>" (use the name your commit-trailer standard gives, if you have one).',
     ]
 
 

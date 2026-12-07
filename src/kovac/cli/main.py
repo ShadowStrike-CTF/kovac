@@ -363,7 +363,8 @@ def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) 
 def _load_markers(term: Terminal, config):
     """Load the internal-marker list and say how many strings it holds (never which)."""
     markers = load_markers(config.home)
-    term.line(f"Internal-marker list: {len(markers)} strings loaded.")
+    count = len(markers)
+    term.line(f"Internal-marker list: {count} {'string' if count == 1 else 'strings'} loaded.")
     return markers
 
 
