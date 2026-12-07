@@ -281,7 +281,7 @@ def status(
     if shown is None:
         reasons.append("no version in pyproject.toml")
     elif parts is None or parts >= refuses_from:
-        reasons.append(f"at {shown}: 0.1.0 or above needs a separate ruling")
+        reasons.append(f"at {shown}: 0.1.0 or above needs a decision by whoever keeps your brand rules first")
     if kovac_made and version is not None and record.version != version:
         reasons.append(f"versions differ (registry {record.version}, pyproject.toml {version})")
     return "; ".join(reasons) if reasons else CAN_UPDATE

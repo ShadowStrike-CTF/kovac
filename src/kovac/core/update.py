@@ -141,7 +141,7 @@ class UpdateRun:
         if parts is None or parts >= self.refuses_from:
             raise _stub_state(
                 f"{self.opts.slug} is at {version or 'an unknown version'}. A stub at 0.1.0 or above "
-                "needs a separate ruling; kovac will not choose its next version."
+                "needs a decision by whoever keeps your brand rules first; kovac will not choose its next version."
             )
 
     def refuse_early(self) -> StubRecord:
@@ -184,7 +184,7 @@ class UpdateRun:
         if on_disk != self.record.version:
             raise _stub_state(
                 f"{self.opts.slug} is at {self.record.version} in the registry and {on_disk} in "
-                "pyproject.toml. A stub at 0.1.0 or above needs a separate ruling; kovac will not "
+                "pyproject.toml. A stub at 0.1.0 or above needs a decision by whoever keeps your brand rules first; kovac will not "
                 "choose its next version."
             )
         handover.check_outside(self.opts.handover_dir, self.stub)

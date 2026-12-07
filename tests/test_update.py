@@ -94,7 +94,7 @@ def test_up07_above_0_0_x_exit_16(env, in_registry, in_file, shown):
     before = sorted(p.name for p in Path(env["KOVAC_HANDOVER_DIR"]).iterdir())
     code, _, err, _ = update(["-x", "walled", "-y"], env)
     assert code == 16
-    assert err == f"kovac: error: exampletool is at {shown}. A stub at 0.1.0 or above needs a separate ruling; kovac will not choose its next version.\n"
+    assert err == f"kovac: error: exampletool is at {shown}. A stub at 0.1.0 or above needs a decision by whoever keeps your brand rules first; kovac will not choose its next version.\n"
     assert GitRunner(env).head(stub) == head
     assert sorted(p.name for p in Path(env["KOVAC_HANDOVER_DIR"]).iterdir()) == before
 

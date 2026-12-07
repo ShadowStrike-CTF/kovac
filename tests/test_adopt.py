@@ -151,7 +151,7 @@ def test_ad03_above_0_0_x_is_adopted_with_a_warning_and_update_refuses(env):
     stub(env, version="1.0.0")
     code, out, err, _ = adopt(FLAGS, env)
     assert code == 0, err
-    assert ('kovac: warning: exampletool is at 1.0.0. A stub at 0.1.0 or above needs a separate ruling; kovac will '
+    assert ('kovac: warning: exampletool is at 1.0.0. A stub at 0.1.0 or above needs a decision by whoever keeps your brand rules first; kovac will '
             'not choose its next version. It is adopted and recorded, and "kovac update" will refuse it.') in err
     assert '  "kovac update exampletool" will refuse it: it is at 1.0.0.' in out
     assert registry(env).get("exampletool").version == "1.0.0"

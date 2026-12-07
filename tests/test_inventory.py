@@ -196,10 +196,10 @@ def test_in10b_dev_repo_with_no_stub_shows_its_note(disk):
     "file_version, record, expected",
     [
         ("0.0.1", None, "not adopted"),
-        ("1.0.0", None, "not adopted; at 1.0.0: 0.1.0 or above needs a separate ruling"),
+        ("1.0.0", None, "not adopted; at 1.0.0: 0.1.0 or above needs a decision by whoever keeps your brand rules first"),
         ("0.0.1", kovac_record("exampletool"), "kovac can update it"),
         ("0.0.2", kovac_record("exampletool"), "versions differ (registry 0.0.1, pyproject.toml 0.0.2)"),
-        ("1.0.0", kovac_record("exampletool", "1.0.0"), "at 1.0.0: 0.1.0 or above needs a separate ruling"),
+        ("1.0.0", kovac_record("exampletool", "1.0.0"), "at 1.0.0: 0.1.0 or above needs a decision by whoever keeps your brand rules first"),
         ("0.0.1", kovac_record("exampletool", public_text="released"), "released: kovac will not update it"),
         ("0.0.1", kovac_record("exampletool", action="update"), "not adopted"),
     ],
@@ -319,7 +319,7 @@ def test_in12_table_on_screen_and_in_the_file(cli_disk, tmp_path):
     ]
     assert any("exampletool" in line and "local" in line and "not adopted" in line for line in lines)
     assert any("othertool" in line and "no git — made-up note" in line for line in lines)
-    assert any("zetatool" in line and "at 1.0.0: 0.1.0 or above needs a separate ruling" in line for line in lines)
+    assert any("zetatool" in line and "at 1.0.0: 0.1.0 or above needs a decision by whoever keeps your brand rules first" in line for line in lines)
     assert any(line.strip().startswith("exampletool_engine") and "no stub" in line for line in lines)
     assert 'To let kovac update a stub made before kovac, run "kovac adopt SLUG".' in lines
     files = sorted((tmp_path / "handovers").glob("inventory.*.md"))
