@@ -40,11 +40,13 @@ from kovac.core.pypi import PYPI_JSON_URL, PyPIClient
 from kovac.core.runstate import RunJournal
 from kovac.core.sdist import NOT_RUN, Builder, check_sdist, python_build
 from kovac.core.template import TemplateSource
-from kovac.core.workflow import Context, Mark, Step, Workflow
+from kovac.core.workflow import Context, Mark, Step, Workflow, step_line
 
 COMMAND = "new"
 SUBJECT = "chore: initial stub — {display} namespace secured"
 TRAILER = "Co-Authored-By: Digger ({model}) <noreply@anthropic.com>"
+#: Shown beside "GitHub check" when there is no token to check with.
+GITHUB_NOT_CHECKED = "not checked: GITHUB_TOKEN is not set"
 PLACEHOLDER_GREP = 'git grep -n -w -E "PACKAGENAME|DISPLAYNAME|REPONAME|ONELINER|YEAR"'
 _PLACEHOLDER_RE = re.compile(r"\b(PACKAGENAME|DISPLAYNAME|REPONAME|ONELINER|YEAR)\b")
 
@@ -600,7 +602,8 @@ class NewRun:
     def steps(self) -> list[Step]:
         steps = [
             Step("pypi", "PyPI check", self._step_pypi),
-            Step("github", "GitHub check", self._step_github),
+            Step("github", "GitHub check", self._step_github,
+                 skip=lambda flow: GITHUB_NOT_CHECKED if self.deps.github is None else None),
             Step("generate", "Generate stub", self._step_generate, self._generate_done),
             Step("sdist", "Sdist check", self._step_sdist),
         ]
@@ -623,14 +626,12 @@ class NewRun:
 
     def guide(self, flow: Workflow | None, status: RunStatus, failure: KovacError | None) -> Handover:
         spec, shell = self.spec, self.ctx.config.get("handover_shell")
-        marks = flow.marks() if flow else {}
         data = flow.data if flow else {}
         done: list[Done] = []
         labels = {step.name: step.label for step in flow.steps} if flow else {}
-        for name, mark in marks.items():
-            if mark not in (Mark.DONE, Mark.SKIPPED):
-                continue
+        for name in (flow.done_names() if flow else []):
             done.append(Done(labels[name], self._evidence(name, data.get(name) or {})))
+        not_run = [f"{labels[name]} — {reason}" for name, reason in flow.not_run().items()] if flow else []
         files = handover.file_hashes(self.target) if self.target and self.target.is_dir() else []
         sdist = data.get("sdist")
         if sdist is None:
@@ -669,7 +670,7 @@ class NewRun:
         return Handover(
             command=COMMAND, status=status, display=spec.display_name, slug=spec.slug, version=self.version,
             template_version=self.template.version or "unknown", kovac_version=__version__,
-            when=handover.sydney_time(self.ctx.clock()), shell=shell, done=done, files=files,
+            when=handover.sydney_time(self.ctx.clock()), shell=shell, done=done, not_run=not_run, files=files,
             checks=checks, left=left, stops=stops, report_back=report,
         )
 
@@ -900,6 +901,11 @@ class NewRun:
         self.flow = Workflow(COMMAND, self.spec.slug, self.steps(), self.ctx, None)
         for step, record in zip(self.flow.steps, self.flow.records):
             if step.name in ("pypi", "github"):
+                reason = step.skip(self.flow) if step.skip is not None else None
+                if reason:
+                    record.mark, record.reason = Mark.SKIPPED, reason
+                    self.ctx.reporter.step(record.mark, step_line(record.mark, step.label, reason))
+                    continue
                 try:
                     self.flow.data[step.name] = step.run(self.flow)
                 except KovacError as exc:

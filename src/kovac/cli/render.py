@@ -17,6 +17,8 @@ YELLOW = "\033[33m"
 RESET = "\033[0m"
 
 LIST_COLUMNS = ("SLUG", "DISPLAY", "TIER", "ORIGIN", "OWNER", "TEXT", "VERSION", "UPDATED", "GITHUB", "PENDING")
+#: The same columns as labels, for a row shown as a block on a narrow screen.
+LIST_LABELS = ("Slug", "Display", "Tier", "Origin", "Owner", "Text", "Version", "Updated", "GitHub", "Pending")
 #: Shown in the GITHUB column while creating the repository is still a pending step.
 NOT_CREATED = "(not created yet)"
 
@@ -29,10 +31,12 @@ def colour_enabled(stream: TextIO, no_color: bool, env: Mapping[str, str]) -> bo
 
 
 class Terminal:
-    def __init__(self, out: TextIO, err: TextIO, colour: bool) -> None:
+    def __init__(self, out: TextIO, err: TextIO, colour: bool, width: int | None = None) -> None:
         self.out = out
         self.err = err
         self.colour = colour
+        #: The screen width when output goes to a terminal; None when it is piped or saved.
+        self.width = width
 
     def _paint(self, text: str, code: str) -> str:
         return f"{code}{text}{RESET}" if self.colour else text
@@ -142,3 +146,29 @@ def table(rows: list[tuple[str, ...]], columns: tuple[str, ...] = LIST_COLUMNS) 
         "  ".join(cell.ljust(widths[i]) for i, cell in enumerate(row)).rstrip()
         for row in [columns, *rows]
     ]
+
+
+def blocks(rows: list[tuple[str, ...]], labels: tuple[str, ...]) -> list[str]:
+    """Each row as a block: its first cell alone, then one ``Label: value`` line per
+    other cell, with a blank line between blocks."""
+    pad = max(len(label) for label in labels[1:]) + 1
+    out: list[str] = []
+    for number, row in enumerate(rows):
+        if number:
+            out.append("")
+        out.append(row[0])
+        out += [f"  {(label + ':').ljust(pad)}  {cell}" for label, cell in zip(labels[1:], row[1:])]
+    return out
+
+
+def fit(
+    rows: list[tuple[str, ...]], columns: tuple[str, ...], labels: tuple[str, ...],
+    width: int | None, indent: int = 0,
+) -> list[str]:
+    """The table when it fits the screen (or the output is not a screen), otherwise
+    one block per row, so nothing wraps across columns. ``indent`` is what the
+    caller puts before each line."""
+    lines = table(rows, columns)
+    if width is None or not rows or max(len(line) for line in lines) + indent <= width:
+        return lines
+    return blocks(rows, labels)

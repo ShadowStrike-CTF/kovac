@@ -249,7 +249,7 @@ class AdoptRun:
         above = parts is None or parts >= refuses_from
         if above:
             ctx.reporter.warning(
-                f"{slug} is at {version}. A stub at 0.1.0 or above needs a separate ruling; kovac will not "
+                f"{slug} is at {version}. A stub at 0.1.0 or above needs a decision by whoever keeps your brand rules first; kovac will not "
                 'choose its next version. It is adopted and recorded, and "kovac update" will refuse it.'
             )
         development, dev_repos = inventory.facts_for(folder, slug, opts.scan_roots, ctx.git)

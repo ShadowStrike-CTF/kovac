@@ -30,6 +30,10 @@ from kovac.core.workflow import Context, Mark, Step, Workflow
 
 COMMAND = "update"
 SUBJECT = "chore: update stub — {display}"
+#: The sync result kept in the run journal when the stub has no origin remote.
+NO_REMOTE = "no remote, local only"
+#: Shown beside "Sync with origin" when there is nothing to sync with.
+SYNC_SKIPPED = "skipped: this stub has no origin remote yet"
 
 PROMPT_U2 = (
     "What do you want to change? (comma-separated, e.g. 1,3)\n"
@@ -137,7 +141,7 @@ class UpdateRun:
         if parts is None or parts >= self.refuses_from:
             raise _stub_state(
                 f"{self.opts.slug} is at {version or 'an unknown version'}. A stub at 0.1.0 or above "
-                "needs a separate ruling; kovac will not choose its next version."
+                "needs a decision by whoever keeps your brand rules first; kovac will not choose its next version."
             )
 
     def refuse_early(self) -> StubRecord:
@@ -180,13 +184,13 @@ class UpdateRun:
         if on_disk != self.record.version:
             raise _stub_state(
                 f"{self.opts.slug} is at {self.record.version} in the registry and {on_disk} in "
-                "pyproject.toml. A stub at 0.1.0 or above needs a separate ruling; kovac will not "
+                "pyproject.toml. A stub at 0.1.0 or above needs a decision by whoever keeps your brand rules first; kovac will not "
                 "choose its next version."
             )
         handover.check_outside(self.opts.handover_dir, self.stub)
         git = self.ctx.git
         git.require_clean(self.stub)
-        self.sync_result = git.sync_main(self.stub) if git.remote_url(self.stub) else "no remote, local only"
+        self.sync_result = git.sync_main(self.stub) if git.remote_url(self.stub) else NO_REMOTE
         self.parent = git.head(self.stub) or ""
 
     # --- asking ------------------------------------------------------------------------
@@ -440,7 +444,8 @@ class UpdateRun:
     def steps(self) -> list[Step]:
         steps = [
             Step("locate", "Locate stub", lambda flow: {"path": str(self.stub)}),
-            Step("sync", "Sync with origin", lambda flow: {"result": self.sync_result, "head": self.parent}),
+            Step("sync", "Sync with origin", lambda flow: {"result": self.sync_result, "head": self.parent},
+                 skip=lambda flow: SYNC_SKIPPED if self.sync_result == NO_REMOTE else None),
             Step("read", "Read current values", lambda flow: {"version": self.old.version}),
             Step("apply", "Apply changes", self._step_apply, self._apply_done),
             Step("commit", "Commit", self._step_commit, self._commit_done),
@@ -554,8 +559,8 @@ class UpdateRun:
         shell = self.ctx.config.get("handover_shell")
         q = lambda text: handover.quote(shell, text)  # noqa: E731
         labels = {step.name: step.label for step in flow.steps}
-        done = [Done(labels[name], self._evidence(name, data.get(name) or {}))
-                for name, mark in flow.marks().items() if mark in (Mark.DONE, Mark.SKIPPED)]
+        done = [Done(labels[name], self._evidence(name, data.get(name) or {})) for name in flow.done_names()]
+        not_run = [f"{labels[name]} — {reason}" for name, reason in flow.not_run().items()]
         untracked = self.ctx.git.untracked_files(self.stub) if (self.stub / ".git").exists() else []
         snapshot = (data.get("apply") or {}).get("snapshot")
         checks = [
@@ -633,7 +638,7 @@ class UpdateRun:
         return Handover(
             command=COMMAND, status=status, display=self.new.display, slug=spec_slug, version=self.new.version,
             template_version=self.record.template_version or "unknown", kovac_version=__version__,
-            when=handover.sydney_time(self.ctx.clock()), shell=shell, done=done,
+            when=handover.sydney_time(self.ctx.clock()), shell=shell, done=done, not_run=not_run,
             files=handover.file_hashes(self.stub), checks=checks, left=left, stops=stops, report_back=report_back,
         )
 

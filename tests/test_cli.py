@@ -132,6 +132,35 @@ def test_list_table_sorted_by_slug(kovac_env):
     ]
 
 
+def test_list_on_a_narrow_screen_shows_one_block_per_stub(kovac_env):
+    _seed(kovac_env, _record("zeta-stub", tier=4, origin="m", owner="shadowstrike", public_text="reserved"), _record("alpha-stub"))
+    out, err = io.StringIO(), io.StringIO()
+    assert main(["list"], env=kovac_env, http=FakeHttp(), out=out, err=err, width=80) == 0
+    lines = out.getvalue().split("\n")
+    assert lines[:12] == [
+        "alpha-stub",
+        "  Display:  Démo",
+        "  Tier:     2",
+        "  Origin:   c",
+        "  Owner:    strategos",
+        "  Text:     walled",
+        "  Version:  0.0.1",
+        "  Updated:  2026-12-01 Sydney",
+        "  GitHub:   Example-Org/alpha-stub",
+        "  Pending:  0",
+        "",
+        "zeta-stub",
+    ]
+    assert max(len(line) for line in lines) <= 80
+
+
+def test_list_on_a_wide_screen_keeps_the_table(kovac_env):
+    _seed(kovac_env, _record("alpha-stub"))
+    out, err = io.StringIO(), io.StringIO()
+    assert main(["list"], env=kovac_env, http=FakeHttp(), out=out, err=err, width=200) == 0
+    assert out.getvalue().split("\n")[0].startswith("SLUG        DISPLAY  TIER")
+
+
 def test_fx_f6_list_date_in_sydney_and_pending_shown(kovac_env):
     # 23:30 UTC on 1 December is already 2 December in Sydney.
     _seed(kovac_env, _record("alpha-stub", updated_at="2026-12-01T23:30:00+00:00",
@@ -501,3 +530,22 @@ def test_python_dash_m(kovac_env):
     env = {**kovac_env, "PYTHONPATH": str(ROOT / "src")}
     result = subprocess.run([sys.executable, "-m", "kovac", "version"], capture_output=True, text=True, env=env, check=False)
     assert (result.returncode, result.stdout) == (0, f"kovac {__version__}\n")
+
+
+def test_output_stays_in_order_when_piped(kovac_env, tmp_path):
+    """stdout and stderr into one pipe, with Python's default buffering: the lines
+    come out in the order kovac printed them."""
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    env = {**kovac_env, "PYTHONPATH": str(ROOT / "src"), "KOVAC_HANDOVER_DIR": str(tmp_path / "handovers")}
+    assert "PYTHONUNBUFFERED" not in env
+    result = subprocess.run(
+        [sys.executable, "-m", "kovac", "inventory", "--stubs-dir", str(stubs), "--scan-root", str(tmp_path / "nowhere")],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, check=False,
+    )
+    assert result.returncode == 0
+    lines = result.stdout.decode("utf-8").splitlines()
+    first = next(n for n, line in enumerate(lines) if line.startswith("Stubs folder:"))
+    warning = next(n for n, line in enumerate(lines) if line.startswith("kovac: warning: Scan root"))
+    assert first < warning
+    assert lines[warning - 1].startswith("Scan roots:")

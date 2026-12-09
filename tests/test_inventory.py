@@ -130,13 +130,37 @@ def test_in07_local_and_cloud(disk, tmp_path):
     assert row.dev_repos == [str(root / "exampletool"), str(other / "exampletool")]
 
 
-def test_in08_stub_only(disk):
+def test_in08_a_match_on_another_github_repo_is_named_never_stub_only(disk):
     stubs, root, env = disk
     git_stub(env, stubs / "exampletool", remote=REMOTE)
     dev_repo(env, root / "exampletool", remote="https://github.com/Example-Org/othertool.git")
     row = by_folder(take(stubs, [root], env), "exampletool")
-    assert row.development == inv.STUB_ONLY
+    assert row.development == inv.OTHER_REPO == "found, other GitHub repo"
     assert row.dev_repos == [str(root / "exampletool")]
+
+
+def test_stub_only_means_no_development_repo_was_found(disk):
+    stubs, root, env = disk
+    git_stub(env, stubs / "exampletool", remote=REMOTE)
+    row = by_folder(take(stubs, [root], env), "exampletool")
+    assert (row.development, row.dev_repos) == (inv.STUB_ONLY, [])
+
+
+def test_no_git_folder_with_nothing_found_is_none_found_never_stub_only(disk):
+    stubs, root, env = disk
+    (stubs / "othertool").mkdir()
+    row = by_folder(take(stubs, [root], env), "othertool")
+    assert (row.git, row.status) == (False, "no git")
+    assert (row.development, row.dev_repos) == (inv.NONE_FOUND, []) and row.development == "none found"
+
+
+def test_no_git_folder_whose_match_has_a_remote_is_found_not_compared(disk):
+    stubs, root, env = disk
+    (stubs / "othertool").mkdir()
+    dev_repo(env, root / "othertool", remote="https://github.com/Example-Org/othertool.git")
+    row = by_folder(take(stubs, [root], env), "othertool")
+    assert row.development == inv.NOT_COMPARED == "found, not compared (no git)"
+    assert row.dev_repos == [str(root / "othertool")]
 
 
 def test_in09_no_scan_roots_is_not_checked(disk):
@@ -172,10 +196,10 @@ def test_in10b_dev_repo_with_no_stub_shows_its_note(disk):
     "file_version, record, expected",
     [
         ("0.0.1", None, "not adopted"),
-        ("1.0.0", None, "not adopted; at 1.0.0: 0.1.0 or above needs a separate ruling"),
+        ("1.0.0", None, "not adopted; at 1.0.0: 0.1.0 or above needs a decision by whoever keeps your brand rules first"),
         ("0.0.1", kovac_record("exampletool"), "kovac can update it"),
         ("0.0.2", kovac_record("exampletool"), "versions differ (registry 0.0.1, pyproject.toml 0.0.2)"),
-        ("1.0.0", kovac_record("exampletool", "1.0.0"), "at 1.0.0: 0.1.0 or above needs a separate ruling"),
+        ("1.0.0", kovac_record("exampletool", "1.0.0"), "at 1.0.0: 0.1.0 or above needs a decision by whoever keeps your brand rules first"),
         ("0.0.1", kovac_record("exampletool", public_text="released"), "released: kovac will not update it"),
         ("0.0.1", kovac_record("exampletool", action="update"), "not adopted"),
     ],
@@ -273,6 +297,36 @@ def cli_disk(disk, tmp_path):
     return stubs, root, env, home
 
 
+def test_inventory_on_a_narrow_screen_shows_one_block_per_row(cli_disk):
+    _, _, env, _ = cli_disk
+    out, err = io.StringIO(), io.StringIO()
+    assert main(["inventory"], env=env, http=NoNetwork(), out=out, err=err, clock=lambda: CLOCK, width=80) == 0
+    lines = out.getvalue().split("\n")
+    start = lines.index("  othertool")
+    assert lines[start:start + 9] == [
+        "  othertool",
+        "    Git:          no git",
+        "    GitHub repo:  -",
+        "    Version:      -",
+        "    HEAD:         -",
+        "    Development:  none found",
+        "    Dev repos:    -",
+        "    Status:       no git — made-up note",
+        "",
+    ]
+    assert not any(line.lstrip().startswith("SLUG ") for line in lines)
+
+
+def test_no_git_row_on_screen_says_no_git_and_none_found(cli_disk):
+    _, _, env, _ = cli_disk
+    code, out, err = run_cli(["inventory"], env)
+    assert code == 0, err
+    [row] = [line.split() for line in out.split("\n") if line.strip().startswith("othertool")]
+    assert row[:3] == ["othertool", "no", "git"]
+    line = next(line for line in out.split("\n") if line.strip().startswith("othertool"))
+    assert "  none found  " in line and "stub only" not in line
+
+
 def test_in12_table_on_screen_and_in_the_file(cli_disk, tmp_path):
     stubs, root, env, home = cli_disk
     code, out, err = run_cli(["inventory"], env)
@@ -285,7 +339,7 @@ def test_in12_table_on_screen_and_in_the_file(cli_disk, tmp_path):
     ]
     assert any("exampletool" in line and "local" in line and "not adopted" in line for line in lines)
     assert any("othertool" in line and "no git — made-up note" in line for line in lines)
-    assert any("zetatool" in line and "at 1.0.0: 0.1.0 or above needs a separate ruling" in line for line in lines)
+    assert any("zetatool" in line and "at 1.0.0: 0.1.0 or above needs a decision by whoever keeps your brand rules first" in line for line in lines)
     assert any(line.strip().startswith("exampletool_engine") and "no stub" in line for line in lines)
     assert 'To let kovac update a stub made before kovac, run "kovac adopt SLUG".' in lines
     files = sorted((tmp_path / "handovers").glob("inventory.*.md"))

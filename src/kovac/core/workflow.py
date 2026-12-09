@@ -53,7 +53,10 @@ class Mark(StrEnum):
     NOT_STARTED = "·"
 
 
-def step_line(mark: Mark, label: str) -> str:
+def step_line(mark: Mark, label: str, reason: str | None = None) -> str:
+    """One step line. A step that was not run on purpose shows why, in brackets."""
+    if reason:
+        return f"  {mark} {label} ({reason})"
     if mark == Mark.SKIPPED:
         return f"  {mark} {label} (already done)"
     if mark == Mark.NOT_STARTED:
@@ -99,13 +102,16 @@ StepCheck = Callable[["Workflow"], bool]
 class Step:
     """One step. ``run`` returns the data to keep; ``is_done`` re-checks real state;
     ``wanted`` (if given) may leave the step not started, for example a tag the
-    person chose not to push yet."""
+    person chose not to push yet. ``skip`` (if given) returns the reason the step
+    is not run this time, in plain words, or None to run it; a step it skips is
+    shown with that reason and is never shown or recorded as done."""
 
     name: str
     label: str
     run: StepRun
     is_done: StepCheck | None = None
     wanted: StepCheck | None = None
+    skip: Callable[["Workflow"], str | None] | None = None
 
 
 @dataclass
@@ -113,6 +119,7 @@ class StepRecord:
     name: str
     label: str
     mark: Mark = Mark.NOT_STARTED
+    reason: str | None = None
 
 
 @dataclass
@@ -136,6 +143,11 @@ class Workflow:
         """Run every step in order. A failure is recorded, then raised again."""
         for step, record in zip(self.steps, self.records):
             if step.wanted is not None and not step.wanted(self):
+                continue
+            reason = step.skip(self) if step.skip is not None else None
+            if reason:
+                record.mark, record.reason = Mark.SKIPPED, reason
+                self.ctx.reporter.step(record.mark, step_line(record.mark, step.label, reason))
                 continue
             if self._already_done(step):
                 record.mark = Mark.SKIPPED
@@ -181,7 +193,7 @@ class Workflow:
 
     def progress_lines(self) -> list[str]:
         lines = [f"Progress for {self.slug} ({self.command}):"]
-        lines += [step_line(record.mark, record.label) for record in self.records]
+        lines += [step_line(record.mark, record.label, record.reason) for record in self.records]
         lines.append(f"Resume with:  {self.resume_command()}")
         return lines
 
@@ -190,3 +202,12 @@ class Workflow:
 
     def marks(self) -> dict[str, Mark]:
         return {record.name: record.mark for record in self.records}
+
+    def done_names(self) -> list[str]:
+        """The steps done in this run or found already done: never a step that was not run."""
+        return [record.name for record in self.records
+                if record.mark in (Mark.DONE, Mark.SKIPPED) and not record.reason]
+
+    def not_run(self) -> dict[str, str]:
+        """Each step that was not run on purpose, with the reason shown for it."""
+        return {record.name: record.reason for record in self.records if record.reason}

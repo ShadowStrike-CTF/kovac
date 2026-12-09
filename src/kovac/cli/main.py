@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 import traceback
 from collections.abc import Mapping, Sequence
@@ -16,13 +17,15 @@ from typing import TextIO
 from kovac import __version__
 from kovac.cli.wizard import TerminalPrompter, TerminalReporter
 from kovac.cli.render import (
+    LIST_COLUMNS,
+    LIST_LABELS,
     Terminal,
     check_json,
     colour_enabled,
+    fit,
     github_line,
     list_rows,
     pypi_lines,
-    table,
 )
 from kovac.core import adopt as adoption
 from kovac.core import handover as handover_file
@@ -231,7 +234,7 @@ def _cmd_list(args, term: Terminal, env, http, parser: argparse.ArgumentParser) 
     if not shown:
         term.line("No stubs match the filters.")
         return ExitCode.OK
-    for row in table(list_rows(shown)):
+    for row in fit(list_rows(shown), LIST_COLUMNS, LIST_LABELS, term.width):
         term.line(row)
     return ExitCode.OK
 
@@ -363,7 +366,8 @@ def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) 
 def _load_markers(term: Terminal, config):
     """Load the internal-marker list and say how many strings it holds (never which)."""
     markers = load_markers(config.home)
-    term.line(f"Internal-marker list: {len(markers)} strings loaded.")
+    count = len(markers)
+    term.line(f"Internal-marker list: {count} {'string' if count == 1 else 'strings'} loaded.")
     return markers
 
 
@@ -485,8 +489,8 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
             if not rows:
                 term.line("  None.")
                 continue
-            for text in table([inv.cells(row) for row in rows], inv.COLUMNS):
-                term.line(f"  {text}")
+            for text in fit([inv.cells(row) for row in rows], inv.COLUMNS, inv.FILE_COLUMNS, term.width, indent=2):
+                term.line(f"  {text}".rstrip())
         if any(row.git for row in result.group(inv.GROUP_BEFORE)):
             term.line("")
             term.line('To let kovac update a stub made before kovac, run "kovac adopt SLUG".')
@@ -552,6 +556,16 @@ def _cmd_adopt(args, term: Terminal, env, parser, extras: dict) -> int:
 
 # --- entry point ---------------------------------------------------------------------
 
+def _screen_width(out: TextIO, extras: dict) -> int | None:
+    """The terminal's width, or None when the output is piped or saved to a file
+    (then tables are always printed whole). Tests may pass ``width``."""
+    if "width" in extras:
+        return extras["width"]
+    isatty = getattr(out, "isatty", None)
+    if not (isatty and isatty()):
+        return None
+    return shutil.get_terminal_size().columns
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -567,10 +581,12 @@ def main(
     out = sys.stdout if out is None else out
     err = sys.stderr if err is None else err
     if real_streams:
+        # Line buffering keeps stdout in step with stderr when both go to one pipe or
+        # file: without it, warnings and errors land before the lines printed first.
         for stream in (sys.stdout, sys.stderr):
             reconfigure = getattr(stream, "reconfigure", None)
             if reconfigure is not None:
-                reconfigure(encoding="utf-8", errors="replace")
+                reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     env = dict(os.environ) if env is None else dict(env)
     parser = build_parser(out, err)
 
@@ -579,7 +595,7 @@ def main(
     except SystemExit as exc:
         return int(exc.code or 0)
 
-    term = Terminal(out, err, colour_enabled(err, args.no_color, env))
+    term = Terminal(out, err, colour_enabled(err, args.no_color, env), _screen_width(out, extras))
     if args.command is None:
         parser.print_help(err)
         return ExitCode.USAGE
