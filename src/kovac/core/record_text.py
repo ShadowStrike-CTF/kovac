@@ -106,7 +106,7 @@ def run_record_text(opts: RecordOptions, ctx) -> RecordOutcome:
     when = handover.sydney_time(ctx.clock())
     guide = Handover(
         command=COMMAND, status=RunStatus.RECORDED, display=display, slug=opts.slug, version=record.version,
-        template_version=record.template_version or "unknown", kovac_version=__version__, when=when,
+        template_version=handover.template_shown(record), kovac_version=__version__, when=when,
         shell=ctx.config.get("handover_shell"),
         done=[Done("Record in registry", f"{ctx.registry.path} entry {opts.slug}: public_text released, "
                                          f"released_text recorded, history record-text at {now}")],

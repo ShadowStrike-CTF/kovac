@@ -492,6 +492,17 @@ def test_dataclass_records_unchanged_fields(env):
     assert dataclasses.is_dataclass(after)
 
 
+def test_a_stub_kovac_made_with_no_template_version_still_shows_unknown(env):
+    make_stub(env)
+    record = registry(env).get("exampletool")
+    record.template_version = None  # as a template whose name carries no version leaves it
+    registry(env).upsert(record)
+    assert update(["-x", "walled", "-y"], env)[0] == 0
+    header = handover_files(env, "exampletool.update.*.md")[-1].read_text(encoding="utf-8").split("\n")[1]
+    assert " · template unknown · kovac " in header
+    assert "adopted" not in header
+
+
 def test_never_pushed_stub_guide_starts_with_the_repository(env):
     make_stub(env)
     assert update(["-x", "walled", "-y"], env)[0] == 0

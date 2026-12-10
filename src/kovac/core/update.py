@@ -637,7 +637,7 @@ class UpdateRun:
         )
         return Handover(
             command=COMMAND, status=status, display=self.new.display, slug=spec_slug, version=self.new.version,
-            template_version=self.record.template_version or "unknown", kovac_version=__version__,
+            template_version=handover.template_shown(self.record), kovac_version=__version__,
             when=handover.sydney_time(self.ctx.clock()), shell=shell, done=done, not_run=not_run,
             files=handover.file_hashes(self.stub), checks=checks, left=left, stops=stops, report_back=report_back,
         )
