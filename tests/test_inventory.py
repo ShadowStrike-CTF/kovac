@@ -480,6 +480,53 @@ def test_hc_first_run_with_no_config_says_what_to_set(tmp_path, git_env):
             "Write folder paths with / (also on Windows).") in out
 
 
+@pytest.fixture
+def nothing_set(tmp_path, git_env, monkeypatch):
+    """A first run: an empty kovac home, no config, no workspace, and a current folder
+    holding two folders that are not stubs."""
+    home, here = tmp_path / "home", tmp_path / "terminal"
+    for name in ("dev", "stubs"):
+        (here / name).mkdir(parents=True)
+        (here / name / "notes.txt").write_text("made-up\n", encoding="utf-8")
+    monkeypatch.chdir(here)
+    return home, here, {**git_env, "KOVAC_HOME": str(home)}
+
+
+@pytest.mark.parametrize("flags", [[], ["--json"], ["--record"]])
+def test_hc_no_stubs_folder_set_refuses_and_lists_nothing(nothing_set, flags):
+    home, _, env = nothing_set
+    code, out, err = run_cli(["inventory", *flags], env)
+    assert code == 2
+    assert out == ""
+    assert err == (f"kovac: error: No stubs folder is set. Add stubs_dir to {home.resolve() / 'config.toml'}, "
+                   "or pass --stubs-dir. Nothing was listed.\n")
+    assert not (home / "handovers").exists()
+    assert not (home / "registry.json").exists()
+
+
+def test_hc_an_empty_workspace_variable_does_not_count_as_set(nothing_set):
+    home, _, env = nothing_set
+    code, out, err = run_cli(["inventory"], {**env, "KOVAC_WORKSPACE": ""})
+    assert (code, out) == (2, "")
+    assert err.startswith("kovac: error: No stubs folder is set.")
+
+
+def test_hc_workspace_in_config_still_counts_as_set(nothing_set):
+    home, here, env = nothing_set
+    home.mkdir()
+    (home / "config.toml").write_text(f'workspace = "{(here / "stubs").as_posix()}"\n', encoding="utf-8")
+    code, out, err = run_cli(["inventory"], env)
+    assert code == 0, err
+    assert out.split("\n")[0] == f"Stubs folder: {(here / 'stubs').resolve()}"
+
+
+def test_hc_stubs_dir_flag_works_with_nothing_else_set(nothing_set):
+    _, here, env = nothing_set
+    code, out, err = run_cli(["inventory", "--stubs-dir", str(here / "stubs")], env)
+    assert code == 0, err
+    assert out.split("\n")[0] == f"Stubs folder: {(here / 'stubs').resolve()}"
+
+
 def test_hc_folder_notes_tip_only_until_notes_exist(cli_disk):
     _, _, env, home = cli_disk
     tip = "To show a note on a folder's row, add these lines to"

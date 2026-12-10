@@ -454,6 +454,9 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
     config = load_config(env)
     for message in config.warnings:
         term.warning(message)
+    if not config.stubs_folder_set(args.stubs_dir):
+        # Never fall back to the current folder: its rows would all be untrue.
+        raise error("stubs_dir_unset", config_path=config.path)
     registry = Registry.at_home(config.home)
     records = registry.all()  # an unreadable registry stops here (exit 11)
     observer = (lambda text: term.note(f"  {text}")) if args.verbose else None

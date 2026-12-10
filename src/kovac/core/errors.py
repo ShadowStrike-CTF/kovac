@@ -230,6 +230,10 @@ MESSAGES: dict[str, MessageSpec] = {
         "{path} is not a git repository, so kovac cannot adopt it.",
         "kovac adopts only a stub folder that is under git.",
     ),
+    "stubs_dir_unset": MessageSpec(
+        ExitCode.USAGE,
+        "No stubs folder is set. Add stubs_dir to {config_path}, or pass --stubs-dir. Nothing was listed.",
+    ),
     "target_exists": MessageSpec(
         ExitCode.LOCAL_CONFLICT,
         "{path} already exists and was not created by kovac.",
@@ -335,6 +339,12 @@ class KovacError(Exception):
         self.details = tuple(details)
 
 
+class UsageError(KovacError):
+    """A command run without something it needs from the command line or the config."""
+
+    exit_code = ExitCode.USAGE
+
+
 class InvalidInputError(KovacError):
     exit_code = ExitCode.INVALID_INPUT
 
@@ -403,6 +413,7 @@ ERROR_CLASSES: dict[ExitCode, type[KovacError]] = {
     cls.exit_code: cls
     for cls in (
         InternalError,
+        UsageError,
         InvalidInputError,
         PyPITakenError,
         GitHubRepoExistsError,
