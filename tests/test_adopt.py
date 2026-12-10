@@ -73,6 +73,33 @@ def test_ad01_adopts_a_matching_stub_and_update_then_works(env):
     assert registry(env).get("exampletool").version == "0.0.2"
 
 
+ADOPTED_TEMPLATE_LINE = "template unknown (adopted: kovac did not make this stub, so it has no template version)"
+
+
+def guide_header(env, pattern: str) -> str:
+    [guide] = sorted(Path(env["KOVAC_HANDOVER_DIR"]).glob(pattern))
+    return guide.read_text(encoding="utf-8").split("\n")[1]
+
+
+def test_hc_update_guide_says_why_an_adopted_stub_has_no_template_version(env):
+    stub(env)
+    assert adopt(FLAGS, env)[0] == 0
+    code, _, err, _ = run(["update", "exampletool", "-b", "-y"], env, FakeHttp())
+    assert code == 0, err
+    header = guide_header(env, "exampletool.update.*.md")
+    assert header.startswith(f"exampletool · version 0.0.2 · {ADOPTED_TEMPLATE_LINE} · kovac ")
+
+
+def test_hc_record_text_guide_says_why_an_adopted_stub_has_no_template_version(env):
+    stub(env)
+    assert adopt(FLAGS, env)[0] == 0
+    code, _, err, _ = run(["record-text", "exampletool", "-s", "Example sentence for testing only. by ShadowStrike.",
+                           "--confirm-released", "-y"], env, NoNetwork())
+    assert code == 0, err
+    header = guide_header(env, "exampletool.record-text.*.md")
+    assert header.startswith(f"exampletool · version 0.0.1 · {ADOPTED_TEMPLATE_LINE} · kovac ")
+
+
 def test_ad01b_wizard_asks_as_new_does(env):
     stub(env)
     code, out, err, prompter = adopt([], env, answers=["4", "c", "1", True])

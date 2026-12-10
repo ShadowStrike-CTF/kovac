@@ -42,7 +42,7 @@ EXPECTED_KEYS = {
     "template_not_found": 10, "template_invalid": 10, "template_leftover": 10,
     "template_internal_marker": 10, "registry_corrupt": 11, "registry_newer": 11,
     "registry_write": 11, "stub_not_found": 12, "target_exists": 13,
-    "already_registered": 13, "journal_exists": 13, "no_journal": 13, "journal_corrupt": 13, "snapshot_exists": 13, "not_registered": 12, "record_not_registered": 12, "adopt_no_folder": 12, "adopt_no_git": 12, "dirty_tree": 13,
+    "already_registered": 13, "journal_exists": 13, "no_journal": 13, "journal_corrupt": 13, "snapshot_exists": 13, "not_registered": 12, "record_not_registered": 12, "adopt_no_folder": 12, "adopt_no_git": 12, "stubs_dir_unset": 2, "dirty_tree": 13,
     "diverged": 13, "tag_conflict": 13, "config_parse": 14, "trailer_unset": 14, "trailer_invalid": 14, "markers_missing": 14,
     "layout_unrecognised": 15, "layout_disagree": 15, "handover_in_repo": 13,
     "aborted": 130, "internal": 1,
@@ -91,6 +91,11 @@ def test_exact_text_examples():
     assert exc.message == 'Could not check PyPI for "canalis": timed out.'
     assert exc.exit_code == 7
     assert error("aborted").message == "Aborted — nothing further was changed."
+    exc = error("stubs_dir_unset", config_path="/x/config.toml")
+    assert exc.message == ("No stubs folder is set. Add stubs_dir to /x/config.toml, or pass --stubs-dir. "
+                           "Nothing was listed.")
+    assert exc.hint is None
+    assert exc.exit_code == 2
 
 
 def test_values_are_not_reinterpreted():

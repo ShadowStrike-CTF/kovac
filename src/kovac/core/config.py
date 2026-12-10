@@ -125,6 +125,18 @@ class Config:
         the workspace setting (its variable, config, or the current folder)."""
         return self.get_path("stubs_dir", flag) or self.get_path("workspace")
 
+    def stubs_folder_set(self, flag: str | None = None) -> bool:
+        """Whether the stubs folder was chosen: the flag, config ``stubs_dir``, or a
+        workspace set by its variable or the config file. False when only the
+        current-folder default is left."""
+        workspace_var = KEYS["workspace"]
+        return bool(
+            flag
+            or self.file_values.get("stubs_dir")
+            or (workspace_var and self.env.get(workspace_var))
+            or self.file_values.get("workspace")
+        )
+
     def scan_root_paths(self, flags: list[str] | None = None) -> list[Path]:
         """The folders to compare with: the flags if any were given, else the config list."""
         raw = [value for value in (flags or []) if value] or [value for value in self.scan_roots if value]

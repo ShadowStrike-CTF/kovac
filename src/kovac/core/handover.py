@@ -21,11 +21,21 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from kovac.core.errors import error
 from kovac.core.markers import MarkerList
-from kovac.core.models import RunStatus
+from kovac.core.models import RunStatus, StubRecord
 
 SYDNEY = "Australia/Sydney"
 REDACTED = "[redacted]"
 WITHHELD = "[line withheld: it contains internal-only text]"
+#: The template version shown for an adopted stub, which no kovac template made.
+ADOPTED_TEMPLATE = "unknown (adopted: kovac did not make this stub, so it has no template version)"
+
+
+def template_shown(record: StubRecord) -> str:
+    """The template version a guide shows for a recorded stub, saying why when it is unknown
+    because the stub was adopted."""
+    if record.template_version:
+        return record.template_version
+    return ADOPTED_TEMPLATE if record.adopted else "unknown"
 
 
 # --- time ------------------------------------------------------------------------------
