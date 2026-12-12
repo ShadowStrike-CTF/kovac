@@ -92,8 +92,8 @@ def test_exact_text_examples():
     assert exc.exit_code == 7
     assert error("aborted").message == "Aborted — nothing further was changed."
     exc = error("stubs_dir_unset", config_path="/x/config.toml")
-    assert exc.message == ("No stubs folder is set. Add stubs_dir to /x/config.toml, or pass --stubs-dir. "
-                           "Nothing was listed.")
+    assert exc.message == ('No stubs folder is set. Add a line like stubs_dir = "<folder>" to /x/config.toml '
+                           "(create the file if it does not exist), or pass --stubs-dir. Nothing was listed.")
     assert exc.hint is None
     assert exc.exit_code == 2
 
