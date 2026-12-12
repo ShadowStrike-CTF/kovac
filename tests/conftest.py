@@ -59,6 +59,13 @@ needs_sydney_zone = pytest.mark.skipif(
 )
 
 
+def with_process_basics(env: dict[str, str]) -> dict[str, str]:
+    """``env`` plus what a child process needs to start on Windows: PATH (to find git)
+    and SYSTEMROOT (some Python builds cannot load ssl without it)."""
+    extra = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if os.environ.get(name)}
+    return {**env, **extra}
+
+
 def remove_tree(path: Path) -> None:
     """``shutil.rmtree`` that also removes read-only files, as git writes its objects on Windows."""
 

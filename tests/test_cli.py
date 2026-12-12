@@ -6,14 +6,13 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
 import pytest
-from conftest import needs_sydney_zone
+from conftest import needs_sydney_zone, with_process_basics
 from fakes import FakeHttp, response
 
 from kovac import __version__
@@ -554,7 +553,7 @@ def test_console_script_entry_point():
 
 
 def test_python_dash_m(kovac_env):
-    env = {**kovac_env, "PYTHONPATH": str(ROOT / "src")}
+    env = with_process_basics({**kovac_env, "PYTHONPATH": str(ROOT / "src")})
     result = subprocess.run([sys.executable, "-m", "kovac", "version"], capture_output=True, text=True, env=env, check=False)
     assert (result.returncode, result.stdout) == (0, f"kovac {__version__}\n")
 
@@ -564,11 +563,8 @@ def test_output_stays_in_order_when_piped(kovac_env, tmp_path):
     come out in the order kovac printed them."""
     stubs = tmp_path / "stubs"
     stubs.mkdir()
-    env = {**kovac_env, "PYTHONPATH": str(ROOT / "src"), "KOVAC_HANDOVER_DIR": str(tmp_path / "handovers")}
-    # git must be found on PATH; Windows also needs SYSTEMROOT to start a process.
-    for name in ("PATH", "SYSTEMROOT"):
-        if os.environ.get(name):
-            env[name] = os.environ[name]
+    env = with_process_basics(
+        {**kovac_env, "PYTHONPATH": str(ROOT / "src"), "KOVAC_HANDOVER_DIR": str(tmp_path / "handovers")})
     assert "PYTHONUNBUFFERED" not in env
     result = subprocess.run(
         [sys.executable, "-m", "kovac", "inventory", "--stubs-dir", str(stubs), "--scan-root", str(tmp_path / "nowhere")],
