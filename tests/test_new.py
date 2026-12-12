@@ -717,6 +717,18 @@ def test_guide_says_the_trusted_publisher_was_not_asked_with_no_input(env, tmp_p
     assert "confirmed configured" not in resumed
 
 
+def test_guide_says_the_trusted_publisher_was_not_asked_with_no_input_and_yes(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    flags = ["new", "exampletool", "-d", "Example Tool", "-t", "4", "-g", "c", "-x", "reserved",
+             "-r", "exampletool", "-y", "--no-input", "--full"]
+    code, _, err, prompter = run(flags, env, _full_http(bare))
+    assert code == 0, err
+    assert prompter.prompts == []
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert _gate_rows(text) == ["| Trusted-publisher check | not asked (--yes) |"]
+    assert "confirmed configured" not in text
+
+
 def test_guide_says_the_trusted_publisher_was_confirmed_when_the_answer_was_yes(env, tmp_path):
     bare = _full_env(env, tmp_path)
     no_yes = [arg for arg in FLAGS if arg != "-y"]
