@@ -19,6 +19,7 @@ from kovac.cli.wizard import TerminalPrompter, TerminalReporter
 from kovac.cli.render import (
     LIST_COLUMNS,
     LIST_LABELS,
+    PENDING_NOTE,
     Terminal,
     check_json,
     colour_enabled,
@@ -236,6 +237,8 @@ def _cmd_list(args, term: Terminal, env, http, parser: argparse.ArgumentParser) 
         return ExitCode.OK
     for row in fit(list_rows(shown), LIST_COLUMNS, LIST_LABELS, term.width):
         term.line(row)
+    term.line()
+    term.line(PENDING_NOTE)
     return ExitCode.OK
 
 
