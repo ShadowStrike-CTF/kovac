@@ -432,6 +432,13 @@ def test_sdist_not_run_is_left_for_the_person(env):
     assert "### 1. Build and list the sdist" in text
 
 
+def test_guide_lists_the_sdist_with_the_whole_path_quoted(env):
+    # PowerShell passes 'a'/b as two arguments, so the path is quoted as one.
+    assert run(FLAGS, env, answers=[True], sdist_builder=no_builder)[0] == 0
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert "\npython -m tarfile -l 'exampletool_sdist/exampletool-0.0.1.tar.gz'\n" in text
+
+
 def test_sdist_not_built_is_never_ticked(env):
     code, out, _, _ = run(FLAGS, env, answers=[True], sdist_builder=no_builder)
     assert code == 0

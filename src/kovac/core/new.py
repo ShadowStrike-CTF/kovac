@@ -755,7 +755,7 @@ class NewRun:
                 "TEMPLATE_GUIDE.md, CLAUDE.md or CLAUDE.local.md would be published.",
                 (handover.temp_dir_command(shell), "python -m pip install build",
                  f"python -m build --sdist --outdir {q(spec.slug + '_sdist')} {path}",
-                 f"python -m tarfile -l {q(spec.slug + '_sdist')}/{spec.slug}-{self.version}.tar.gz"),
+                 f"python -m tarfile -l {q(f'{spec.slug}_sdist/{spec.slug}-{self.version}.tar.gz')}"),
                 "a member list with no TEMPLATE_GUIDE.md, CLAUDE.md or CLAUDE.local.md",
                 "None of the three names is listed.",
             ))
