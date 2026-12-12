@@ -372,7 +372,7 @@ def test_in09b_no_scan_roots_says_how_to_add_them(cli_disk, tmp_path):
     code, out, _ = run_cli(["inventory"], env)
     assert code == 0
     assert "Scan roots: none set, so development was not checked." in out
-    assert f'  To compare with your development repos, add a line like scan_roots = ["<folder>"] to {home.resolve() / "config.toml"}.' in out
+    assert f"  To compare with your development repos, add a line like scan_roots = ['<folder>'] to {home.resolve() / 'config.toml'}." in out
     assert "not checked (no scan roots)" in out
     assert "Development repos with no stub (0)" in out
 
@@ -395,7 +395,7 @@ def test_in09d_missing_stubs_folder_says_what_to_set(cli_disk, tmp_path):
     code, out, _ = run_cli(["inventory", "--stubs-dir", str(tmp_path / "nowhere")], env)
     assert code == 0
     config = home.resolve() / "config.toml"
-    assert (f'  This folder does not exist. To look in another one, add a line like stubs_dir = "<folder>" to '
+    assert (f"  This folder does not exist. To look in another one, add a line like stubs_dir = '<folder>' to "
             f"{config}, or pass --stubs-dir.") in out
 
 
@@ -476,7 +476,7 @@ def test_hc_first_run_with_no_config_says_what_to_set(tmp_path, git_env):
     code, out, _ = run_cli(["inventory"], env)
     assert code == 0
     config = home.resolve() / "config.toml"
-    assert (f'  No stub folders here. If your stubs are in another folder, add a line like stubs_dir = "<folder>" '
+    assert (f"  No stub folders here. If your stubs are in another folder, add a line like stubs_dir = '<folder>' "
             f"to {config}, or pass --stubs-dir.") in out
     assert (f"  {config} does not exist yet: create it as a plain text file. "
             "Write folder paths with / (also on Windows).") in out
@@ -537,5 +537,5 @@ def test_hc_folder_notes_tip_only_until_notes_exist(cli_disk):
     text = (home / "config.toml").read_text(encoding="utf-8").split("[folder_notes]")[0]
     (home / "config.toml").write_text(text, encoding="utf-8")
     out = run_cli(["inventory"], env)[1]
-    assert f"{tip} {home.resolve() / 'config.toml'}:\n  [folder_notes]\n  folder-name = \"your note\"\n" in out
+    assert f"{tip} {home.resolve() / 'config.toml'}:\n  [folder_notes]\n  folder-name = 'your note'\n" in out
     assert "does not exist yet" not in out

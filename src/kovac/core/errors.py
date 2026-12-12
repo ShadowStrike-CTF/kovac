@@ -223,7 +223,7 @@ MESSAGES: dict[str, MessageSpec] = {
     "adopt_no_folder": MessageSpec(
         ExitCode.STUB_NOT_FOUND,
         "No stub folder at {path}.",
-        "Pass --path to the stub's folder, or set stubs_dir in {config_path}.",
+        "Pass --path to the stub's folder, or add a line like stubs_dir = '<folder>' to {config_path}.",
     ),
     "adopt_no_git": MessageSpec(
         ExitCode.STUB_NOT_FOUND,
@@ -284,7 +284,7 @@ MESSAGES: dict[str, MessageSpec] = {
         ExitCode.CONFIG,
         "Commit trailer model is not configured.",
         "kovac ends every commit message it makes with a Co-Authored-By line that names this model. "
-        'Add this line to {config_path}: trailer_model = "<model name>" '
+        "Add this line to {config_path}: trailer_model = '<model name>' "
         "(use the name your commit-trailer standard gives, if you have one).",
     ),
     "trailer_invalid": MessageSpec(

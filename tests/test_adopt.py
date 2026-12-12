@@ -208,7 +208,8 @@ def test_ad06_no_folder_and_no_git(env):
     folder = Path(env["KOVAC_WORKSPACE"]) / "exampletool"
     assert code == 12
     assert f"kovac: error: No stub folder at {folder.resolve()}." in err
-    assert "  hint: Pass --path to the stub's folder, or set stubs_dir in" in err
+    config = Path(env["KOVAC_HOME"]).resolve() / "config.toml"
+    assert f"  hint: Pass --path to the stub's folder, or add a line like stubs_dir = '<folder>' to {config}.\n" in err
     folder.mkdir(parents=True)
     code, _, err, _ = adopt(FLAGS, env)
     assert code == 12

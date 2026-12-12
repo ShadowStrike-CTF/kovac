@@ -305,7 +305,7 @@ def test_trailer_unset_exit_14(env):
         "kovac: error: Commit trailer model is not configured.",
         "  hint: kovac ends every commit message it makes with a Co-Authored-By line that names this model. "
         f"Add this line to {Path(env['KOVAC_HOME']) / 'config.toml'}: "
-        'trailer_model = "<model name>" (use the name your commit-trailer standard gives, if you have one).',
+        "trailer_model = '<model name>' (use the name your commit-trailer standard gives, if you have one).",
     ]
 
 

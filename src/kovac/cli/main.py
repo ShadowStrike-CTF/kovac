@@ -469,7 +469,7 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
     )
     info = term.note if args.json else term.line
     info(f"Stubs folder: {result.stubs_dir}")
-    set_stubs_dir = f'add a line like stubs_dir = "<folder>" to {config.path}, or pass --stubs-dir'
+    set_stubs_dir = f"add a line like stubs_dir = '<folder>' to {config.path}, or pass --stubs-dir"
     if not result.stubs_dir_found:
         info(f"  This folder does not exist. To look in another one, {set_stubs_dir}.")
     elif not any(row.group != inv.GROUP_DEV for row in result.rows):
@@ -480,7 +480,7 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
             term.warning(f"Scan root {root} does not exist; it was skipped.")
     else:
         info("Scan roots: none set, so development was not checked.")
-        info(f'  To compare with your development repos, add a line like scan_roots = ["<folder>"] to {config.path}.')
+        info(f"  To compare with your development repos, add a line like scan_roots = ['<folder>'] to {config.path}.")
     if not config.path.is_file():
         info(f"  {config.path} does not exist yet: create it as a plain text file. "
              "Write folder paths with / (also on Windows).")
@@ -503,7 +503,7 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
         if result.rows and not config.folder_notes:
             term.line(f"To show a note on a folder's row, add these lines to {config.path}:")
             term.line("  [folder_notes]")
-            term.line('  folder-name = "your note"')
+            term.line("  folder-name = 'your note'")
 
     clock = extras.get("clock") or utc_now
     now = clock()
