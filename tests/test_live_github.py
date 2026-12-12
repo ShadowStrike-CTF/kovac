@@ -11,6 +11,9 @@ field and nothing is stored.
 Writes: the environment PUT on the sandbox only. The create request names the
 sandbox repository itself, so GitHub can refuse it (403) or say the name is
 taken (422); it can never create a repository.
+
+The create request is sent only after the sandbox repository answers 200, as it
+relies on that name being taken.
 """
 
 from __future__ import annotations
@@ -20,7 +23,7 @@ import os
 import pytest
 
 from kovac import __version__
-from kovac.core.errors import GitHubApiError, GitHubAuthError
+from kovac.core.errors import GitHubApiError, GitHubAuthError, GitHubRepoExistsError
 from kovac.core.github import API, API_VERSION, GitHubClient
 from kovac.core.http import UrllibClient
 
@@ -102,12 +105,29 @@ def test_environment_put_then_found(client):
     assert _live(client.has_environment, OWNER, REPO) is True
 
 
-def test_create_is_refused_for_a_token_limited_to_one_repository(client):
-    with pytest.raises(GitHubAuthError) as info:
-        _live(client.create_repo, OWNER, REPO, "Made-up description for a contract test.")
-    assert info.value.exit_code == 6
-    assert info.value.message.startswith(f"GitHub refused repository creation on {OWNER} (")
-    assert info.value.hint == "Check token permissions and, for an organisation, SSO authorisation of the token."
+def test_create_naming_the_sandbox_is_refused_or_reported_as_taken(client):
+    """A token for one repository should be refused (403, exit 6). With a token
+    limited to the sandbox repository, GitHub answered 422 ("name already exists")
+    instead, in two runs on 12 and 13 December 2026: it may check the name before
+    the permission. So both answers pass here, and the refusal itself is not
+    verified. On a 422 kovac reports the repository as existing and empty while
+    nothing is pushed, and exit 5 once it holds a commit."""
+    status, _ = _raw_get(f"/repos/{OWNER}/{REPO}")
+    if status != 200:
+        pytest.fail(f"The sandbox repository did not answer 200 ({status}); the create request was not sent.")
+    try:
+        created = _live(client.create_repo, OWNER, REPO, "Made-up description for a contract test.")
+    except GitHubAuthError as exc:
+        assert exc.exit_code == 6
+        assert exc.message.startswith(f"GitHub refused repository creation on {OWNER} (")
+        assert exc.hint == "Check token permissions and, for an organisation, SSO authorisation of the token."
+        return
+    except GitHubRepoExistsError as exc:
+        assert exc.exit_code == 5
+        assert exc.message == f"Repository {OWNER}/{REPO} already exists and is not empty."
+        return
+    assert created.existed_empty is True
+    assert created.html_url == f"https://github.com/{OWNER}/{REPO}"
 
 
 def test_a_wrong_token_is_rejected_exit_6():
