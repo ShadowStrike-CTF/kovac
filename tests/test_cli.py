@@ -275,6 +275,15 @@ def test_list_bad_config_exit_14(kovac_env):
     assert run(["list"], kovac_env)[0] == 14
 
 
+def test_unreadable_config_shows_the_single_quote_hint(kovac_env):
+    home = Path(kovac_env["KOVAC_HOME"])
+    home.mkdir(parents=True)
+    (home / "config.toml").write_text('stubs_dir = "C:\\Users\\Example\\stubs"\n', encoding="utf-8")
+    code, out, err = run(["list"], kovac_env)
+    assert (code, out) == (14, "")
+    assert err.endswith("  hint: On Windows, put folder paths in single quotes, for example stubs_dir = 'D:\\stubs'.\n")
+
+
 def test_list_config_warning_goes_to_stderr(kovac_env):
     home = Path(kovac_env["KOVAC_HOME"])
     home.mkdir(parents=True)

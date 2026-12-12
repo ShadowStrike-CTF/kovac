@@ -25,6 +25,9 @@ from kovac.core.errors import error
 
 DEFAULT_ORG = "ShadowStrike-CTF"
 
+#: Added to the error when the config file cannot be read as TOML.
+WINDOWS_PATH_HINT = "On Windows, put folder paths in single quotes, for example stubs_dir = 'D:\\stubs'."
+
 #: Config keys and the environment variable that overrides each (None = no variable).
 KEYS: dict[str, str | None] = {
     "github_org": "KOVAC_GITHUB_ORG",
@@ -164,7 +167,10 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
             with path.open("rb") as handle:
                 data = tomllib.load(handle)
         except (tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-            raise error("config_parse", path=path, reason=exc) from exc
+            failure = error("config_parse", path=path, reason=exc)
+            # A Windows path in double quotes is the usual cause: "\U" starts an escape there.
+            failure.hint = WINDOWS_PATH_HINT
+            raise failure from exc
         except OSError as exc:
             raise error("config_parse", path=path, reason=exc.strerror or exc) from exc
         for key, value in data.items():

@@ -232,8 +232,8 @@ MESSAGES: dict[str, MessageSpec] = {
     ),
     "stubs_dir_unset": MessageSpec(
         ExitCode.USAGE,
-        'No stubs folder is set. Add a line like stubs_dir = "<folder>" to {config_path} '
-        "(create the file if it does not exist), or pass --stubs-dir. Nothing was listed.",
+        "No stubs folder is set. Add a line like stubs_dir = '<folder>' to {config_path} "
+        "(create the file, and its folder, if they do not exist), or pass --stubs-dir. Nothing was listed.",
     ),
     "target_exists": MessageSpec(
         ExitCode.LOCAL_CONFLICT,

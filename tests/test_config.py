@@ -99,6 +99,31 @@ def test_unparseable_config_is_exit_14(kovac_env):
     assert info.value.message.startswith(f"Config file {path} is not valid TOML: ")
 
 
+WINDOWS_PATH_HINT = "On Windows, put folder paths in single quotes, for example stubs_dir = 'D:\\stubs'."
+
+
+def test_a_windows_path_in_double_quotes_fails_with_the_single_quote_hint(kovac_env):
+    # "\U" starts an escape in a double-quoted TOML string, so this line cannot be read.
+    path = _write_config(kovac_env, 'stubs_dir = "C:\\Users\\Example\\stubs"\n')
+    with pytest.raises(ConfigError) as info:
+        load_config(kovac_env)
+    assert info.value.exit_code == 14
+    assert info.value.message.startswith(f"Config file {path} is not valid TOML: ")
+    assert info.value.hint == WINDOWS_PATH_HINT
+
+
+def test_a_windows_path_in_single_quotes_loads(kovac_env):
+    _write_config(kovac_env, "stubs_dir = 'D:\\made-up\\stubs'\n")
+    assert load_config(kovac_env).get("stubs_dir") == "D:\\made-up\\stubs"
+
+
+def test_a_wrong_type_has_no_quoting_hint(kovac_env):
+    _write_config(kovac_env, "stubs_dir = 3\n")
+    with pytest.raises(ConfigError) as info:
+        load_config(kovac_env)
+    assert info.value.hint is None
+
+
 def test_non_text_value_is_exit_14(kovac_env):
     _write_config(kovac_env, "github_org = 5\n")
     with pytest.raises(ConfigError) as info:

@@ -500,8 +500,8 @@ def test_hc_no_stubs_folder_set_refuses_and_lists_nothing(nothing_set, flags):
     code, out, err = run_cli(["inventory", *flags], env)
     assert code == 2
     assert out == ""
-    assert err == ('kovac: error: No stubs folder is set. Add a line like stubs_dir = "<folder>" to '
-                   f"{home.resolve() / 'config.toml'} (create the file if it does not exist), "
+    assert err == ("kovac: error: No stubs folder is set. Add a line like stubs_dir = '<folder>' to "
+                   f"{home.resolve() / 'config.toml'} (create the file, and its folder, if they do not exist), "
                    "or pass --stubs-dir. Nothing was listed.\n")
     assert not (home / "handovers").exists()
     assert not (home / "registry.json").exists()
