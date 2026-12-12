@@ -102,6 +102,8 @@ PROMPT_GATE = (
     "  Owner: {org} · Repository: {repo} · Workflow: publish.yml · Environment: pypi\n"
     "Is the trusted publisher configured? [y/N]: "
 )
+#: Shown for the create step when an existing empty repository was used: nothing was created.
+EXISTING_REPO_REASON = "not created: the existing empty repository was used"
 #: Why the trusted-publisher check is not run when no tag is wanted.
 NO_TAG_REASON = "not run: --no-tag"
 W7_TEXT = (
@@ -619,7 +621,8 @@ class NewRun:
         ]
         if self.full:
             steps += [
-                Step("create_repo", "Create GitHub repository", self._step_create_repo),
+                Step("create_repo", "Create GitHub repository", self._step_create_repo,
+                     not_run=lambda data: EXISTING_REPO_REASON if data.get("existed_empty") else None),
                 Step("environment", 'Create "pypi" environment', self._step_environment),
             ]
         steps.append(Step("commit", "Initial commit", self._step_commit, self._commit_done))

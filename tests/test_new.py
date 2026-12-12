@@ -611,11 +611,15 @@ def test_existing_empty_repository_is_used_without_trying_to_create_it(env, tmp_
     assert code == 0, err
     assert "Use this existing empty repository? [y/N]: " in prompter.prompts
     assert [c for c in http.calls if c.method == "POST"] == []
-    assert "  ✔ Create GitHub repository" in out.split("\n")
+    lines = out.split("\n")
+    assert "  ↷ Create GitHub repository (not created: the existing empty repository was used)" in lines
+    assert "  ✔ Create GitHub repository" not in lines
     stub, runner = stub_dir(env), git(env)
     assert runner.ls_remote(str(bare), "refs/heads/main") == runner.head(stub)
     text = guides(env)[0].read_text(encoding="utf-8")
-    assert "| Create GitHub repository | https://github.com/Example-Org/exampletool → already existed and was empty |" in text
+    assert "| Create GitHub repository |" not in text
+    assert "- Create GitHub repository — not created: the existing empty repository was used" in _not_run_lines(text)
+    assert "### 1. Create the GitHub repository" not in text
 
 
 def _not_run_lines(guide_text):
