@@ -102,6 +102,8 @@ PROMPT_GATE = (
     "  Owner: {org} · Repository: {repo} · Workflow: publish.yml · Environment: pypi\n"
     "Is the trusted publisher configured? [y/N]: "
 )
+#: Why the trusted-publisher check is not run when no tag is wanted.
+NO_TAG_REASON = "not run: --no-tag"
 W7_TEXT = (
     "The GitHub steps have not passed their contract tests yet. --full creates the repo, "
     "pushes and tags, and the tag publishes to PyPI."
@@ -544,9 +546,11 @@ class NewRun:
         head = git.head(self.target)
         return head is not None and git.ls_remote("origin", f"refs/tags/{self.tag}", self.target) == head
 
+    def _gate_skip(self, flow: Workflow) -> str | None:
+        """With --no-tag nothing is checked: the step is shown as not run, never as done."""
+        return NO_TAG_REASON if self.opts.no_tag else None
+
     def _step_gate(self, flow: Workflow) -> dict[str, Any]:
-        if self.opts.no_tag:
-            return {"confirmed": False, "reason": "--no-tag"}
         prompt = PROMPT_GATE.format(version=self.version, org=self.spec.org, repo=self.spec.repo)
         if self.opts.yes:
             return {"confirmed": True}
@@ -622,7 +626,7 @@ class NewRun:
         if self.full:
             steps += [
                 Step("push", "Push to main", self._step_push, self._push_done),
-                Step("gate", "Trusted-publisher check", self._step_gate, self._tag_done),
+                Step("gate", "Trusted-publisher check", self._step_gate, self._tag_done, skip=self._gate_skip),
                 Step("tag", f"Tag {self.tag}", self._step_tag, self._tag_done, wanted=self._tag_wanted),
             ]
         steps.append(Step("record", "Record in registry", self._step_record, self._record_done))

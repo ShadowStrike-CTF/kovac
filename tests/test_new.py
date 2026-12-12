@@ -618,6 +618,24 @@ def test_existing_empty_repository_is_used_without_trying_to_create_it(env, tmp_
     assert "| Create GitHub repository | https://github.com/Example-Org/exampletool → already existed and was empty |" in text
 
 
+def _not_run_lines(guide_text):
+    return guide_text.split("## Not run in this run\n", 1)[1].split("\n\n", 1)[0].split("\n")
+
+
+def test_no_tag_never_says_the_trusted_publisher_was_checked(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    code, out, err, _ = run(FLAGS + ["--full", "--no-tag"], env, _full_http(bare), answers=[True])
+    assert code == 0, err
+    lines = out.split("\n")
+    assert "  ↷ Trusted-publisher check (not run: --no-tag)" in lines
+    assert "  ✔ Trusted-publisher check" not in lines
+    assert git(env).ls_remote(str(bare), "refs/tags/v0.0.1") is None
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert "confirmed configured" not in text
+    assert "| Trusted-publisher check |" not in text
+    assert "- Trusted-publisher check — not run: --no-tag" in _not_run_lines(text)
+
+
 def test_w7_is_asked_and_no_means_nothing_written(env, tmp_path):
     bare = _full_env(env, tmp_path)
     code, _, err, prompter = run(FLAGS[:-1] + ["--full"], env, _full_http(bare), answers=[True, True, False])
