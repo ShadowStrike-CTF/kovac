@@ -436,7 +436,7 @@ class NewRun:
             if not self._confirm(PROMPT_W1):
                 raise error("declined_reuse", org=spec.org, repo=spec.repo)
         where = f"GET https://api.github.com/repos/{spec.org}/{spec.repo} → " if status.state != GitHubState.NOT_CHECKED else ""
-        return {"evidence": where + github_text(status)}
+        return {"evidence": where + github_text(status), "state": str(status.state), "url": status.url}
 
     def _generate_done(self, flow: Workflow) -> bool:
         return self.target.is_dir() and read_stub_marker(self.target) == self.spec.slug
@@ -481,6 +481,11 @@ class NewRun:
 
     def _step_create_repo(self, flow: Workflow) -> dict[str, Any]:
         spec = self.spec
+        checked = flow.data.get("github") or {}
+        if checked.get("state") == GitHubState.EXISTS_EMPTY:
+            # The check found it empty and the person chose to use it: nothing to create.
+            return {"html_url": checked.get("url") or f"https://github.com/{spec.org}/{spec.repo}",
+                    "clone_url": clone_url(spec.org, spec.repo), "existed_empty": True}
         public_line = self.rules.public_line(spec.tier, str(spec.public_text), spec.display_name)
         created = self.deps.github.create_repo(spec.org, spec.repo, public_line)
         return {"html_url": created.html_url, "clone_url": created.clone_url, "existed_empty": created.existed_empty}

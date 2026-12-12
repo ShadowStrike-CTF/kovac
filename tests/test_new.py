@@ -596,6 +596,28 @@ def _full_env(env, tmp_path):
     return bare
 
 
+def test_existing_empty_repository_is_used_without_trying_to_create_it(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    http = pypi_free()
+    http.add("GET", f"{GH}/users/Example-Org", response(200, {"type": "User"}))
+    http.add("GET", f"{GH}/repos/Example-Org/exampletool",
+             response(200, {"html_url": "https://github.com/Example-Org/exampletool"}))
+    http.add("GET", f"{GH}/repos/Example-Org/exampletool/commits?per_page=1",
+             response(409, {"message": "Git Repository is empty."}))
+    http.add("PUT", f"{GH}/repos/Example-Org/exampletool/environments/pypi", response(200, {"name": "pypi"}))
+    no_yes = [arg for arg in FLAGS if arg != "-y"]
+    code, out, err, prompter = run(no_yes + ["--full", "--no-tag"], env, http,
+                                   answers=[True, True, True, True], remote_url=lambda org, repo: str(bare))
+    assert code == 0, err
+    assert "Use this existing empty repository? [y/N]: " in prompter.prompts
+    assert [c for c in http.calls if c.method == "POST"] == []
+    assert "  ✔ Create GitHub repository" in out.split("\n")
+    stub, runner = stub_dir(env), git(env)
+    assert runner.ls_remote(str(bare), "refs/heads/main") == runner.head(stub)
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert "| Create GitHub repository | https://github.com/Example-Org/exampletool → already existed and was empty |" in text
+
+
 def test_w7_is_asked_and_no_means_nothing_written(env, tmp_path):
     bare = _full_env(env, tmp_path)
     code, _, err, prompter = run(FLAGS[:-1] + ["--full"], env, _full_http(bare), answers=[True, True, False])
