@@ -12,7 +12,7 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from conftest import TEST_GIT_EMAIL, TEST_GIT_NAME, sealed_git_env
+from conftest import TEST_GIT_EMAIL, TEST_GIT_NAME, needs_sydney_zone, sealed_git_env
 from fakes import MADE_UP_MARKER, FakeHttp, ScriptedPrompter, response
 from test_template import REAL_STUBS
 
@@ -81,6 +81,7 @@ def git(env) -> GitRunner:
 
 # --- a prepared run (the default) ----------------------------------------------------
 
+@needs_sydney_zone
 def test_hg01_prepare_run_end_to_end(env):
     http = pypi_free()
     code, out, err, prompter = run(FLAGS, env, http, answers=[True])

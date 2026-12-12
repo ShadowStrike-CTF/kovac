@@ -10,9 +10,9 @@ from __future__ import annotations
 import datetime
 import io
 import json
-import shutil
 
 import pytest
+from conftest import needs_sydney_zone, remove_tree
 from fakes import FakeHttp
 from stubhelp import dev_repo, git_stub
 
@@ -327,6 +327,7 @@ def test_no_git_row_on_screen_says_no_git_and_none_found(cli_disk):
     assert "  none found  " in line and "stub only" not in line
 
 
+@needs_sydney_zone
 def test_in12_table_on_screen_and_in_the_file(cli_disk, tmp_path):
     stubs, root, env, home = cli_disk
     code, out, err = run_cli(["inventory"], env)
@@ -427,7 +428,7 @@ def test_in14_record_writes_only_the_inventory_section(cli_disk, tmp_path):
     assert rows[0]["recorded_at"] == "2026-12-04T01:02:03+00:00"
     assert registry.all() == []
     assert f"Registry: inventory section replaced in {registry.path} (2 stub folders recorded)." in out
-    shutil.rmtree(tmp_path / "stubs" / "zetatool")
+    remove_tree(tmp_path / "stubs" / "zetatool")
     run_cli(["inventory", "--record"], env)
     assert [r["slug"] for r in registry.inventory()] == ["exampletool"]
 
@@ -459,6 +460,7 @@ def test_in18_needs_no_marker_list(cli_disk):
     assert "Internal-marker list" not in out + err
 
 
+@needs_sydney_zone
 def test_fx_head_date_in_sydney_with_its_label(disk):
     stubs, _, env = disk
     env = {**env, "GIT_COMMITTER_DATE": "2026-12-01T23:30:00+00:00"}

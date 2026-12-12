@@ -10,6 +10,7 @@ import hashlib
 from pathlib import Path
 
 import pytest
+from conftest import needs_sydney_zone, remove_tree
 from fakes import MADE_UP_MARKER, FakeHttp
 from test_new import CLOCK, run, stub_dir
 
@@ -149,6 +150,7 @@ def test_stub_not_found_exit_12(env):
 
 # --- BR-12: the one text move, and the display name ---------------------------------
 
+@needs_sydney_zone
 def test_br12_reserved_to_walled_prepared(env):
     stub = make_stub(env)
     git = GitRunner(env)
@@ -393,8 +395,7 @@ def test_clone_when_there_is_no_local_copy(env, tmp_path):
     record = reg.get("exampletool")
     record.local_path = str(tmp_path / "moved-away")
     reg.upsert(record)
-    import shutil
-    shutil.rmtree(stub)
+    remove_tree(stub)
     code, _, err, _ = update(["-x", "walled", "-y"], env, clone_url=lambda org, repo: str(bare))
     assert code == 0, err
     assert (stub / ".git").exists()
@@ -427,6 +428,7 @@ def test_up04_tag_not_typed_is_partial(env, tmp_path, typed):
     assert registry(env).get("exampletool").pending == ["pypi_environment", "trusted_publisher", "tag"]
 
 
+@needs_sydney_zone
 def test_up04_typed_tag_is_pushed_complete(env, tmp_path):
     stub, bare, code, out, err, _ = _full_update(env, tmp_path, "v0.0.2")
     git = GitRunner(env)

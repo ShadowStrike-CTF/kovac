@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import re
 
 import pytest
+from conftest import needs_sydney_zone
 from fakes import MADE_UP_MARKER, made_up_markers
 
 from kovac.core import handover
@@ -40,6 +42,7 @@ def _guide(**changes) -> Handover:
     return Handover(**base)
 
 
+@needs_sydney_zone
 def test_hg_layout_exact():
     assert handover.render(_guide()) == "\n".join([
         "# Example Tool stub — handover (new, PREPARED)",
@@ -98,6 +101,7 @@ def test_hg_nothing_left_and_nothing_done():
     assert "## Left for you, in order\nNothing. Every step is done.\n\n## Stop conditions" in text
 
 
+@needs_sydney_zone
 def test_hg_sydney_time_and_stamp():
     when = handover.sydney_time(MOMENT)
     assert (when.stamp, when.shown) == ("20261203-120203", "2026-12-03 12:02 Sydney time")
@@ -110,6 +114,15 @@ def test_hg_without_tz_data_local_time_is_labelled_with_its_offset(monkeypatch):
     monkeypatch.setattr(handover, "ZoneInfo", missing)
     when = handover.sydney_time(MOMENT)
     assert when.label.startswith("local time (UTC") and "Sydney" not in when.label
+
+
+def test_date_without_tz_data_shows_the_local_offset_label(monkeypatch):
+    def missing(name):
+        raise handover.ZoneInfoNotFoundError(name)
+
+    monkeypatch.setattr(handover, "ZoneInfo", missing)
+    shown = handover.date_shown("2026-12-01T23:30:00+00:00")
+    assert re.fullmatch(r"2026-12-0[12] local time \(UTC[+-]\d\d:\d\d\)", shown), shown
 
 
 def test_hg_file_hashes_skip_git_and_sort(tmp_path):

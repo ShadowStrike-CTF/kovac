@@ -6,12 +6,14 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
 import pytest
+from conftest import needs_sydney_zone
 from fakes import FakeHttp, response
 
 from kovac import __version__
@@ -120,6 +122,7 @@ def test_list_empty_json(kovac_env):
     assert run(["list", "--json"], kovac_env)[:2] == (0, "[]\n")
 
 
+@needs_sydney_zone
 def test_list_table_sorted_by_slug(kovac_env):
     _seed(kovac_env, _record("zeta-stub", tier=4, origin="m", owner="shadowstrike", public_text="reserved"), _record("alpha-stub"))
     code, out, _ = run(["list"], kovac_env)
@@ -132,6 +135,7 @@ def test_list_table_sorted_by_slug(kovac_env):
     ]
 
 
+@needs_sydney_zone
 def test_list_on_a_narrow_screen_shows_one_block_per_stub(kovac_env):
     _seed(kovac_env, _record("zeta-stub", tier=4, origin="m", owner="shadowstrike", public_text="reserved"), _record("alpha-stub"))
     out, err = io.StringIO(), io.StringIO()
@@ -161,6 +165,7 @@ def test_list_on_a_wide_screen_keeps_the_table(kovac_env):
     assert out.getvalue().split("\n")[0].startswith("SLUG        DISPLAY  TIER")
 
 
+@needs_sydney_zone
 def test_fx_f6_list_date_in_sydney_and_pending_shown(kovac_env):
     # 23:30 UTC on 1 December is already 2 December in Sydney.
     _seed(kovac_env, _record("alpha-stub", updated_at="2026-12-01T23:30:00+00:00",
@@ -538,6 +543,10 @@ def test_output_stays_in_order_when_piped(kovac_env, tmp_path):
     stubs = tmp_path / "stubs"
     stubs.mkdir()
     env = {**kovac_env, "PYTHONPATH": str(ROOT / "src"), "KOVAC_HANDOVER_DIR": str(tmp_path / "handovers")}
+    # git must be found on PATH; Windows also needs SYSTEMROOT to start a process.
+    for name in ("PATH", "SYSTEMROOT"):
+        if os.environ.get(name):
+            env[name] = os.environ[name]
     assert "PYTHONUNBUFFERED" not in env
     result = subprocess.run(
         [sys.executable, "-m", "kovac", "inventory", "--stubs-dir", str(stubs), "--scan-root", str(tmp_path / "nowhere")],
