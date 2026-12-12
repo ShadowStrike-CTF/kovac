@@ -117,7 +117,7 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     new.add_argument("-T", "--template", help="Template folder or .zip (default: the bundled one).")
     new.add_argument("-w", "--workspace", help="Folder the stub is made in, as WORKSPACE/REPO.")
     new.add_argument("--force", action="store_true", help="Continue even if PyPI reports the name taken or unknown.")
-    new.add_argument("-y", "--yes", action="store_true", help="Answer yes to every confirmation.")
+    new.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmations (never to the tag push).")
     new.add_argument("--no-input", action="store_true", help="Never ask; a missing field stops the run.")
     new.add_argument("--no-tag", action="store_true", help="Do not tag (the run ends PARTIAL).")
     new.add_argument("--resume", action="store_true", help="Continue the unfinished run for SLUG.")

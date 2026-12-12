@@ -555,7 +555,9 @@ class NewRun:
     def _step_gate(self, flow: Workflow) -> dict[str, Any]:
         prompt = PROMPT_GATE.format(version=self.version, org=self.spec.org, repo=self.spec.repo)
         if self.opts.yes:
-            return {"confirmed": True, "reason": "--yes"}
+            # --yes never answers this question: it is not asked, so it is not confirmed
+            # and the tag is not pushed. Only a person's own "y" pushes the tag.
+            return {"confirmed": False, "reason": "--yes"}
         if self.opts.no_input:
             return {"confirmed": False, "reason": "--no-input"}
         return {"confirmed": self.ctx.prompter.confirm(prompt)}

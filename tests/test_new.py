@@ -717,6 +717,19 @@ def test_guide_says_the_trusted_publisher_was_not_asked_with_no_input(env, tmp_p
     assert "confirmed configured" not in resumed
 
 
+def test_yes_alone_never_pushes_the_tag(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    code, out, err, prompter = run(FLAGS + ["--full"], env, _full_http(bare), answers=[True])
+    assert code == 0, err
+    assert not any(p.startswith("Before tagging:") for p in prompter.prompts)
+    assert git(env).ls_remote(str(bare), "refs/tags/v0.0.1") is None
+    assert "  ✔ Tag v0.0.1" not in out.split("\n")
+    assert "Tag not pushed. When the trusted publisher is configured, run:" in out
+    assert "kovac — scaffold PARTIAL: Example Tool (pending: add the trusted publisher on PyPI, push the tag)" in out
+    record = Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool")
+    assert record.last_tag is None and record.pending[-2:] == ["trusted_publisher", "tag"]
+
+
 def test_guide_says_the_trusted_publisher_was_not_asked_with_no_input_and_yes(env, tmp_path):
     bare = _full_env(env, tmp_path)
     flags = ["new", "exampletool", "-d", "Example Tool", "-t", "4", "-g", "c", "-x", "reserved",
@@ -761,12 +774,13 @@ def test_environment_failure_is_a_warning_and_pending(env, tmp_path):
     bare = _full_env(env, tmp_path)
     http = _full_http(bare)
     http.add("PUT", f"{GH}/repos/Example-Org/exampletool/environments/pypi", response(422, {"message": "nope"}))
-    code, out, err, _ = run(FLAGS + ["--full"], env, http, answers=[True, True])
+    code, out, err, _ = run(FLAGS + ["--full"], env, http, answers=[True])
     assert code == 0, err
     assert 'kovac: warning: Could not create the "pypi" environment (HTTP 422: nope). Create it manually:' in err
-    assert "kovac — scaffold PARTIAL: Example Tool (pending: create the pypi environment)" in out
+    assert ("kovac — scaffold PARTIAL: Example Tool (pending: create the pypi environment, "
+            "add the trusted publisher on PyPI, push the tag)") in out
     record = Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool")
-    assert record.pending == ["pypi_environment"] and record.last_tag == "v0.0.1"
+    assert record.pending == ["pypi_environment", "trusted_publisher", "tag"] and record.last_tag is None
 
 
 def test_full_without_token_exit_6(env):
