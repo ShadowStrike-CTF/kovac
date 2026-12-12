@@ -691,6 +691,41 @@ def test_hg02_gate_declined_partial_then_resume_completes(env, tmp_path):
     assert len(guides(env)) == 2
 
 
+def _gate_rows(guide_text):
+    return [line for line in guide_text.split("\n") if line.startswith("| Trusted-publisher check |")]
+
+
+def test_guide_says_the_trusted_publisher_was_not_confirmed_when_the_answer_was_no(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    no_yes = [arg for arg in FLAGS if arg != "-y"]
+    code, _, err, _ = run(no_yes + ["--full"], env, _full_http(bare), answers=[True, True, True, False])
+    assert code == 0, err
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert _gate_rows(text) == ["| Trusted-publisher check | trusted publisher not confirmed (the answer was no) |"]
+    assert "confirmed configured" not in text
+
+
+def test_guide_says_the_trusted_publisher_was_not_asked_with_no_input(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    http = _full_http(bare)
+    no_yes = [arg for arg in FLAGS if arg != "-y"]
+    assert run(no_yes + ["--full"], env, http, answers=[True, True, True, False])[0] == 0
+    code, _, err, _ = run(["new", "exampletool", "--resume", "--no-input"], env, http)
+    assert code == 0, err
+    resumed = (Path(env["KOVAC_HANDOVER_DIR"]) / "exampletool.new.20261203-120203-2.md").read_text(encoding="utf-8")
+    assert _gate_rows(resumed) == ["| Trusted-publisher check | not asked (--no-input) |"]
+    assert "confirmed configured" not in resumed
+
+
+def test_guide_says_the_trusted_publisher_was_confirmed_when_the_answer_was_yes(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    no_yes = [arg for arg in FLAGS if arg != "-y"]
+    code, _, err, _ = run(no_yes + ["--full"], env, _full_http(bare), answers=[True, True, True, True])
+    assert code == 0, err
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert _gate_rows(text) == ["| Trusted-publisher check | trusted publisher confirmed configured |"]
+
+
 def test_hg03_push_failure_failed_guide(env, tmp_path):
     _full_env(env, tmp_path)
     http = _full_http(tmp_path / "remote" / "missing.git")

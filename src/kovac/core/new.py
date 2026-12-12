@@ -713,7 +713,12 @@ class NewRun:
         if name == "push":
             return f"git ls-remote origin refs/heads/main → {data.get('remote_head')}"
         if name == "gate":
-            return "trusted publisher confirmed configured"
+            # From what happened at the gate, never a fixed text.
+            if data.get("confirmed"):
+                return "trusted publisher confirmed configured"
+            if data.get("reason") == "--no-input":
+                return "not asked (--no-input)"
+            return "trusted publisher not confirmed (the answer was no)"
         if name == "tag":
             return f"git ls-remote origin refs/tags/{self.tag} → {data.get('remote')}"
         if name == "record":
