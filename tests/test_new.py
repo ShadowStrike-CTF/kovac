@@ -432,6 +432,26 @@ def test_sdist_not_run_is_left_for_the_person(env):
     assert "### 1. Build and list the sdist" in text
 
 
+def test_sdist_not_built_is_never_ticked(env):
+    code, out, _, _ = run(FLAGS, env, answers=[True], sdist_builder=no_builder)
+    assert code == 0
+    lines = out.split("\n")
+    assert "  ✔ Sdist check" not in lines
+    assert "  ↷ Sdist check (not run: the build module is not installed)" in lines
+    record = Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool")
+    assert record.pending[0] == "sdist_check"
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert "| Sdist check |" not in text
+    not_run = text.split("## Not run in this run\n", 1)[1].split("\n\n", 1)[0].split("\n")
+    assert "- Sdist check — not run: the build module is not installed" in not_run
+
+
+def test_sdist_built_is_ticked(env):
+    code, out, _, _ = run(FLAGS, env, answers=[True])
+    assert code == 0
+    assert "  ✔ Sdist check" in out.split("\n")
+
+
 def test_sdist_with_forbidden_member_exit_10(env):
     def bad_builder(stub, outdir):
         name = outdir / "x.tar.gz"

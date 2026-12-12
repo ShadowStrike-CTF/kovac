@@ -38,7 +38,7 @@ from kovac.core.models import (
 )
 from kovac.core.pypi import PYPI_JSON_URL, PyPIClient
 from kovac.core.runstate import RunJournal
-from kovac.core.sdist import NOT_RUN, Builder, check_sdist, python_build
+from kovac.core.sdist import NOT_RUN, NOT_RUN_REASON, Builder, check_sdist, python_build
 from kovac.core.template import TemplateSource
 from kovac.core.workflow import Context, Mark, Step, Workflow, step_line
 
@@ -605,7 +605,8 @@ class NewRun:
             Step("github", "GitHub check", self._step_github,
                  skip=lambda flow: GITHUB_NOT_CHECKED if self.deps.github is None else None),
             Step("generate", "Generate stub", self._step_generate, self._generate_done),
-            Step("sdist", "Sdist check", self._step_sdist),
+            Step("sdist", "Sdist check", self._step_sdist,
+                 not_run=lambda data: None if data.get("ran", True) else NOT_RUN_REASON),
         ]
         if self.full:
             steps += [

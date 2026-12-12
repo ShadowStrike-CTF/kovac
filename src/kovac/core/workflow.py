@@ -104,7 +104,10 @@ class Step:
     ``wanted`` (if given) may leave the step not started, for example a tag the
     person chose not to push yet. ``skip`` (if given) returns the reason the step
     is not run this time, in plain words, or None to run it; a step it skips is
-    shown with that reason and is never shown or recorded as done."""
+    shown with that reason and is never shown or recorded as done. ``not_run``
+    (if given) reads the step's own data after it ran (or when found already
+    done) and returns the reason it could not do its work, or None; such a step
+    keeps its data but is shown with that reason and is never shown as done."""
 
     name: str
     label: str
@@ -112,6 +115,7 @@ class Step:
     is_done: StepCheck | None = None
     wanted: StepCheck | None = None
     skip: Callable[["Workflow"], str | None] | None = None
+    not_run: Callable[[dict[str, Any]], str | None] | None = None
 
 
 @dataclass
@@ -150,8 +154,8 @@ class Workflow:
                 self.ctx.reporter.step(record.mark, step_line(record.mark, step.label, reason))
                 continue
             if self._already_done(step):
-                record.mark = Mark.SKIPPED
-                self.ctx.reporter.step(record.mark, step_line(record.mark, step.label))
+                record.mark, record.reason = Mark.SKIPPED, self._no_work_reason(step)
+                self.ctx.reporter.step(record.mark, step_line(record.mark, step.label, record.reason))
                 continue
             try:
                 result = step.run(self)
@@ -165,8 +169,14 @@ class Workflow:
             self.data[step.name] = dict(result or {})
             if self.journal is not None:
                 self.journal.mark_done(step.name, self.ctx.now(), self.data[step.name])
-            record.mark = Mark.DONE
-            self.ctx.reporter.step(record.mark, step_line(record.mark, step.label))
+            record.reason = self._no_work_reason(step)
+            record.mark = Mark.SKIPPED if record.reason else Mark.DONE
+            self.ctx.reporter.step(record.mark, step_line(record.mark, step.label, record.reason))
+
+    def _no_work_reason(self, step: Step) -> str | None:
+        if step.not_run is None:
+            return None
+        return step.not_run(self.data.get(step.name) or {}) or None
 
     def _already_done(self, step: Step) -> bool:
         recorded = self.journal.done(step.name) if self.journal is not None else None

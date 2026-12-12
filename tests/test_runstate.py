@@ -261,6 +261,38 @@ def test_rj_resume_asks_the_skip_again(tmp_path):
     assert again.done_names() == ["one", "two", "three"]
 
 
+def _ran_without_doing_its_work(log, **options):
+    steps = _steps(log, **options)
+    steps[1] = Step("two", "Label two", steps[1].run,
+                    not_run=lambda data: "not run: made-up reason" if data.get("made_by") == "two" else None)
+    return steps
+
+
+def test_rj_a_step_that_ran_but_did_no_work_is_shown_with_its_reason_and_never_done(tmp_path):
+    log, reporter = [], RecordingReporter()
+    flow = _flow(tmp_path, _ran_without_doing_its_work(log), reporter=reporter)
+    flow.run()
+    assert log == ["one", "two", "three"]
+    assert reporter.texts("step") == ["  ✔ Label one", "  ↷ Label two (not run: made-up reason)", "  ✔ Label three"]
+    assert flow.data["two"] == {"made_by": "two"}  # its data is kept for later steps
+    assert flow.done_names() == ["one", "three"]
+    assert flow.not_run() == {"two": "not run: made-up reason"}
+
+
+def test_rj_resume_still_shows_why_a_step_did_no_work(tmp_path):
+    first = _flow(tmp_path, _ran_without_doing_its_work([], interrupt_at="three"))
+    with pytest.raises(KeyboardInterrupt):
+        first.run()
+    log, reporter = [], RecordingReporter()
+    again = _flow(tmp_path, _ran_without_doing_its_work(log), journal=RunJournal.resume(tmp_path, "exampletool", "new"),
+                  reporter=reporter)
+    again.run()
+    assert log == ["three"]
+    assert reporter.texts("step") == [
+        "  ↷ Label one (already done)", "  ↷ Label two (not run: made-up reason)", "  ✔ Label three"]
+    assert again.not_run() == {"two": "not run: made-up reason"}
+
+
 def test_iso_utc():
     sydney = datetime.timezone(datetime.timedelta(hours=11))
     assert iso_utc(datetime.datetime(2026, 12, 3, 12, 2, 3, 999, tzinfo=sydney)) == "2026-12-03T01:02:03Z"
