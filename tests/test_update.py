@@ -14,6 +14,7 @@ from conftest import needs_sydney_zone, remove_tree
 from fakes import MADE_UP_MARKER, FakeHttp
 from test_new import CLOCK, run, stub_dir
 
+from kovac.core import handover
 from kovac.core.git import GitRunner
 from kovac.core.registry import Registry
 
@@ -307,7 +308,8 @@ def test_up03_two_updates_two_new_commits_two_tags(env):
 
 def test_up01_snapshot_folder_exists_exit_13(env):
     stub = make_stub(env)
-    folder = Path(env["KOVAC_HANDOVER_DIR"]) / "exampletool.snapshot.20261203-120703"
+    # The stamp from kovac's own time function, so the name matches in any time zone.
+    folder = Path(env["KOVAC_HANDOVER_DIR"]) / f"exampletool.snapshot.{handover.sydney_time(LATER).stamp}"
     folder.mkdir(parents=True)
     code, _, err, _ = update(["-x", "walled", "-y"], env)
     assert code == 13

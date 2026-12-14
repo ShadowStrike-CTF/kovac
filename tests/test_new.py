@@ -17,6 +17,7 @@ from fakes import MADE_UP_MARKER, FakeHttp, ScriptedPrompter, response
 from test_template import REAL_STUBS
 
 from kovac.cli.main import main
+from kovac.core import handover
 from kovac.core.git import GitRunner
 from kovac.core.http import TransportError
 from kovac.core.registry import Registry
@@ -24,6 +25,9 @@ from kovac.core.registry import Registry
 PYPI = "https://pypi.org/pypi/{}/json"
 GH = "https://api.github.com"
 CLOCK = datetime.datetime(2026, 12, 3, 1, 2, 3, tzinfo=datetime.UTC)
+#: The guide's file-name stamp for CLOCK, from kovac's own time function: Sydney time
+#: where the zone data exists, otherwise this machine's local time.
+STAMP = handover.sydney_time(CLOCK).stamp
 MODEL = "Example Model 1"
 TOKEN = "made-up-token-5f2c9a"
 SIX = [
@@ -527,7 +531,7 @@ def test_hg07_no_handover_file_in_the_stub_or_sdist(env):
 
     assert run(FLAGS, env, answers=[True], sdist_builder=spy_builder)[0] == 0
     assert not any(name.endswith(".md") and "handover" in name for name in git(env).ls_files(stub_dir(env)))
-    assert not any("handover" in name or name.endswith(".new.20261203-120203.md") for name in seen["members"])
+    assert not any("handover" in name or name.endswith(f".new.{STAMP}.md") for name in seen["members"])
 
 
 def test_hg08_dry_run_writes_only_the_guide(env):
@@ -686,7 +690,7 @@ def test_hg02_gate_declined_partial_then_resume_completes(env, tmp_path):
     assert record.last_tag == "v0.0.1" and record.pending == []
     assert [h.action for h in record.history] == ["new"]
     assert not (Path(env["KOVAC_HOME"]) / "runs" / "exampletool.new.json").exists()
-    second = Path(env["KOVAC_HANDOVER_DIR"]) / "exampletool.new.20261203-120203-2.md"
+    second = Path(env["KOVAC_HANDOVER_DIR"]) / f"exampletool.new.{STAMP}-2.md"
     assert second.read_text(encoding="utf-8").startswith("# Example Tool stub — handover (new, COMPLETE)")
     assert len(guides(env)) == 2
 
@@ -712,7 +716,7 @@ def test_guide_says_the_trusted_publisher_was_not_asked_with_no_input(env, tmp_p
     assert run(no_yes + ["--full"], env, http, answers=[True, True, True, False])[0] == 0
     code, _, err, _ = run(["new", "exampletool", "--resume", "--no-input"], env, http)
     assert code == 0, err
-    resumed = (Path(env["KOVAC_HANDOVER_DIR"]) / "exampletool.new.20261203-120203-2.md").read_text(encoding="utf-8")
+    resumed = (Path(env["KOVAC_HANDOVER_DIR"]) / f"exampletool.new.{STAMP}-2.md").read_text(encoding="utf-8")
     assert _gate_rows(resumed) == ["| Trusted-publisher check | not asked (--no-input) |"]
     assert "confirmed configured" not in resumed
 
