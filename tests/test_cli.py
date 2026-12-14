@@ -131,12 +131,13 @@ def test_list_table_sorted_by_slug(kovac_env):
         "alpha-stub  Démo     2     c       strategos     walled    0.0.1    2026-12-01 Sydney  Example-Org/alpha-stub  0",
         "zeta-stub   Démo     4     m       shadowstrike  reserved  0.0.1    2026-12-01 Sydney  Example-Org/zeta-stub   0",
         "",
-        "PENDING counts the steps still to do for each stub. To see them, run: kovac list --json.",
+        "PENDING counts the steps still to do for each stub.",
+        "To see them, run: kovac list --json.",
         "",
     ]
 
 
-NOTE = "PENDING counts the steps still to do for each stub. To see them, run: kovac list --json."
+NOTE = ["PENDING counts the steps still to do for each stub.", "To see them, run: kovac list --json."]
 
 
 @pytest.mark.parametrize("width", [None, 80])
@@ -145,14 +146,22 @@ def test_list_says_what_pending_counts_and_where_to_see_the_steps(kovac_env, wid
     out, err = io.StringIO(), io.StringIO()
     assert main(["list"], env=kovac_env, http=FakeHttp(), out=out, err=err, width=width) == 0
     lines = out.getvalue().split("\n")
-    assert lines[-3:] == ["", NOTE, ""]
-    assert lines.count(NOTE) == 1
+    assert lines[-4:] == ["", *NOTE, ""]
+    assert lines.count(NOTE[0]) == 1
+
+
+def test_list_on_a_narrow_screen_keeps_every_line_within_the_width(kovac_env):
+    # Dates differ by time zone, but no line may be wider than the screen.
+    _seed(kovac_env, _record("alpha-stub", pending=["github_repo", "push", "tag"]))
+    out, err = io.StringIO(), io.StringIO()
+    assert main(["list"], env=kovac_env, http=FakeHttp(), out=out, err=err, width=80) == 0
+    assert max(len(line) for line in out.getvalue().split("\n")) <= 80
 
 
 def test_list_note_only_under_a_list(kovac_env):
-    assert NOTE not in run(["list"], kovac_env)[1]
+    assert NOTE[0] not in run(["list"], kovac_env)[1]
     _seed(kovac_env, _record("alpha-stub", pending=["push"]))
-    assert NOTE not in run(["list", "--json"], kovac_env)[1]
+    assert NOTE[0] not in run(["list", "--json"], kovac_env)[1]
     assert run(["list", "-g", "d"], kovac_env)[1] == "No stubs match the filters.\n"
 
 

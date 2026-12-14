@@ -238,7 +238,8 @@ def _cmd_list(args, term: Terminal, env, http, parser: argparse.ArgumentParser) 
     for row in fit(list_rows(shown), LIST_COLUMNS, LIST_LABELS, term.width):
         term.line(row)
     term.line()
-    term.line(PENDING_NOTE)
+    for text in PENDING_NOTE:
+        term.line(text)
     return ExitCode.OK
 
 

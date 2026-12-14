@@ -22,7 +22,8 @@ LIST_LABELS = ("Slug", "Display", "Tier", "Origin", "Owner", "Text", "Version", 
 #: Shown in the GITHUB column while creating the repository is still a pending step.
 NOT_CREATED = "(not created yet)"
 #: Shown under the list, after a blank line: what the PENDING column counts and where to see the steps.
-PENDING_NOTE = "PENDING counts the steps still to do for each stub. To see them, run: kovac list --json."
+#: Two lines, each within an 80-column screen.
+PENDING_NOTE = ("PENDING counts the steps still to do for each stub.", "To see them, run: kovac list --json.")
 
 
 def colour_enabled(stream: TextIO, no_color: bool, env: Mapping[str, str]) -> bool:
