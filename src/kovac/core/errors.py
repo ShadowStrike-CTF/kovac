@@ -283,9 +283,9 @@ MESSAGES: dict[str, MessageSpec] = {
     "trailer_unset": MessageSpec(
         ExitCode.CONFIG,
         "Commit trailer model is not configured.",
-        "kovac ends every commit message it makes with a Co-Authored-By line that names this model. "
+        "kovac adds the rest of the Co-Authored-By line itself. "
         "Add this line to {config_path}: trailer_model = '<model name>' "
-        "(use the name your commit-trailer standard gives, if you have one).",
+        "(the model name only, not the whole line).",
     ),
     "trailer_invalid": MessageSpec(
         ExitCode.CONFIG,
