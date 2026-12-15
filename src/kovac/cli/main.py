@@ -115,7 +115,8 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     new.add_argument("-r", "--repo", help="GitHub repository name (default: SLUG).")
     new.add_argument("--org", help="GitHub owner (organisation or user).")
     new.add_argument("-T", "--template", help="Template folder or .zip (default: the bundled one).")
-    new.add_argument("-w", "--workspace", help="Folder the stub is made in, as WORKSPACE/REPO.")
+    new.add_argument("-w", "--workspace", help="Folder the stub is made in, as WORKSPACE/REPO "
+                     "(default: config stubs_dir, then the workspace setting).")
     new.add_argument("--force", action="store_true", help="Continue even if PyPI reports the name taken or unknown.")
     new.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmations (never to the tag push).")
     new.add_argument("--no-input", action="store_true", help="Never ask; a missing field stops the run.")
@@ -342,7 +343,9 @@ def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) 
     opts = NewOptions(
         slug=args.slug, display=args.display, tier=args.tier, origin=args.origin, text=args.text,
         family=args.family, repo=args.repo, org=org,
-        workspace=config.get_path("workspace", args.workspace),
+        # The same folder inventory reads, so a new stub is listed there.
+        workspace=config.stubs_folder(args.workspace),
+        folder_source=config.stubs_folder_source(args.workspace, "--workspace"),
         handover_dir=config.get_path("handover_dir", args.handover_dir),
         template=config.get_path("template_dir", args.template),
         force=args.force, yes=args.yes, no_input=args.no_input, no_tag=args.no_tag,

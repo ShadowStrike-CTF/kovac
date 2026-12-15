@@ -127,6 +127,8 @@ class NewOptions:
     repo: str | None = None
     org: str = ""
     workspace: Path = Path(".")
+    folder_source: str = ""
+    """Which setting chose ``workspace``, in words for the summary."""
     handover_dir: Path = Path(".")
     template: Path | None = None
     force: bool = False
@@ -379,6 +381,7 @@ class NewRun:
     def summary_lines(self) -> list[str]:
         spec, entry = self.spec, self.rules.tier(self.spec.tier)
         public_line = self.rules.public_line(spec.tier, str(spec.public_text), spec.display_name)
+        folder = [f"  Folder    : {self.opts.workspace} ({self.opts.folder_source})"] if self.opts.folder_source else []
         return [
             "About to scaffold:",
             f"  Package   : {spec.slug}  (import {spec.import_name})",
@@ -388,6 +391,7 @@ class NewRun:
             f"  Public    : {public_line}",
             f"  GitHub    : github.com/{spec.org}/{spec.repo}",
             f"  Local     : {self.target}",
+            *folder,
             f"  PyPI      : {pypi_text(self.pypi_status)}",
             f"  Repo      : {github_text(self.github_status)}",
         ]
