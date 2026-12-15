@@ -878,6 +878,19 @@ def test_full_without_token_exit_6(env):
     assert code == 6 and err.startswith("kovac: error: GITHUB_TOKEN is not set.")
 
 
+def test_full_without_token_names_the_permissions_and_git_sign_in(env):
+    http = FakeHttp()
+    code, out, err, _ = run(FLAGS + ["--full", "--org", "Example-Org"], env, http, answers=[True])
+    assert code == 6
+    assert err.split("\n")[:2] == [
+        "kovac: error: GITHUB_TOKEN is not set.",
+        "  hint: Create a fine-grained token for Example-Org with Administration read/write and Contents read "
+        "(to check that a private repository is empty, kovac lists its commits). "
+        "Pushes use git's own sign-in, not this token. Then set GITHUB_TOKEN.",
+    ]
+    assert http.calls == [] and not stub_dir(env).exists()
+
+
 def test_journal_holds_no_token(env, tmp_path):
     _full_env(env, tmp_path)
     http = _full_http(tmp_path / "remote" / "missing.git")

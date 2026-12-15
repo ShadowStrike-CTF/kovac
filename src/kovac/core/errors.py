@@ -98,8 +98,9 @@ MESSAGES: dict[str, MessageSpec] = {
     "github_no_token": MessageSpec(
         ExitCode.GITHUB_AUTH,
         "GITHUB_TOKEN is not set.",
-        "Create a fine-grained token for {org} with Administration and Contents "
-        "read/write, then set GITHUB_TOKEN.",
+        "Create a fine-grained token for {org} with Administration read/write and Contents read "
+        "(to check that a private repository is empty, kovac lists its commits). "
+        "Pushes use git's own sign-in, not this token. Then set GITHUB_TOKEN.",
     ),
     "github_auth": MessageSpec(
         ExitCode.GITHUB_AUTH,
