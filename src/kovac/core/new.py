@@ -112,7 +112,7 @@ EXISTING_REPO_REASON = "not created: the existing empty repository was used"
 #: Why the trusted-publisher check is not run when no tag is wanted.
 NO_TAG_REASON = "not run: --no-tag"
 W7_TEXT = (
-    "The GitHub steps have not passed their contract tests yet. --full creates the repo, "
+    "Creating a GitHub repository has not passed its contract test yet. --full creates the repo, "
     "pushes and tags, and the tag publishes to PyPI."
 )
 

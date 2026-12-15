@@ -740,7 +740,8 @@ def test_w7_is_asked_and_no_means_nothing_written(env, tmp_path):
     bare = _full_env(env, tmp_path)
     code, _, err, prompter = run(FLAGS[:-1] + ["--full"], env, _full_http(bare), answers=[True, True, False])
     assert code == 130
-    assert "kovac: warning: The GitHub steps have not passed their contract tests yet." in err
+    assert ("kovac: warning: Creating a GitHub repository has not passed its contract test yet. "
+            "--full creates the repo, pushes and tags, and the tag publishes to PyPI.\n") in err
     assert prompter.prompts[-1] == "Run the GitHub and PyPI steps now? [y/N]: "
     assert not stub_dir(env).exists()
 
