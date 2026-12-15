@@ -505,7 +505,7 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
         info(f"  To compare with your development repos, add a line like scan_roots = ['<folder>'] to {config.path}.")
     if not config.path.is_file():
         info(f"  {config.path} does not exist yet: create it as a plain text file. "
-             "Write folder paths with / (also on Windows).")
+             "Write folder paths in single quotes; on Windows, \\ or / both work.")
 
     if args.json:
         term.line(json.dumps([row.to_json() for row in result.rows], indent=2, ensure_ascii=False))

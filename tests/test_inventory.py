@@ -479,7 +479,7 @@ def test_hc_first_run_with_no_config_says_what_to_set(tmp_path, git_env):
     assert (f"  No stub folders here. If your stubs are in another folder, add a line like stubs_dir = '<folder>' "
             f"to {config}, or pass --stubs-dir.") in out
     assert (f"  {config} does not exist yet: create it as a plain text file. "
-            "Write folder paths with / (also on Windows).") in out
+            "Write folder paths in single quotes; on Windows, \\ or / both work.") in out
 
 
 @pytest.fixture
