@@ -12,6 +12,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from conftest import needs_sydney_zone, with_process_basics
 from fakes import FakeHttp, response
 
 from kovac import __version__
@@ -120,6 +121,7 @@ def test_list_empty_json(kovac_env):
     assert run(["list", "--json"], kovac_env)[:2] == (0, "[]\n")
 
 
+@needs_sydney_zone
 def test_list_table_sorted_by_slug(kovac_env):
     _seed(kovac_env, _record("zeta-stub", tier=4, origin="m", owner="shadowstrike", public_text="reserved"), _record("alpha-stub"))
     code, out, _ = run(["list"], kovac_env)
@@ -129,9 +131,41 @@ def test_list_table_sorted_by_slug(kovac_env):
         "alpha-stub  Démo     2     c       strategos     walled    0.0.1    2026-12-01 Sydney  Example-Org/alpha-stub  0",
         "zeta-stub   Démo     4     m       shadowstrike  reserved  0.0.1    2026-12-01 Sydney  Example-Org/zeta-stub   0",
         "",
+        "PENDING counts the steps still to do for each stub.",
+        "To see them, run: kovac list --json.",
+        "",
     ]
 
 
+NOTE = ["PENDING counts the steps still to do for each stub.", "To see them, run: kovac list --json."]
+
+
+@pytest.mark.parametrize("width", [None, 80])
+def test_list_says_what_pending_counts_and_where_to_see_the_steps(kovac_env, width):
+    _seed(kovac_env, _record("alpha-stub", pending=["github_repo", "push", "tag"]), _record("zeta-stub"))
+    out, err = io.StringIO(), io.StringIO()
+    assert main(["list"], env=kovac_env, http=FakeHttp(), out=out, err=err, width=width) == 0
+    lines = out.getvalue().split("\n")
+    assert lines[-4:] == ["", *NOTE, ""]
+    assert lines.count(NOTE[0]) == 1
+
+
+def test_list_on_a_narrow_screen_keeps_every_line_within_the_width(kovac_env):
+    # Dates differ by time zone, but no line may be wider than the screen.
+    _seed(kovac_env, _record("alpha-stub", pending=["github_repo", "push", "tag"]))
+    out, err = io.StringIO(), io.StringIO()
+    assert main(["list"], env=kovac_env, http=FakeHttp(), out=out, err=err, width=80) == 0
+    assert max(len(line) for line in out.getvalue().split("\n")) <= 80
+
+
+def test_list_note_only_under_a_list(kovac_env):
+    assert NOTE[0] not in run(["list"], kovac_env)[1]
+    _seed(kovac_env, _record("alpha-stub", pending=["push"]))
+    assert NOTE[0] not in run(["list", "--json"], kovac_env)[1]
+    assert run(["list", "-g", "d"], kovac_env)[1] == "No stubs match the filters.\n"
+
+
+@needs_sydney_zone
 def test_list_on_a_narrow_screen_shows_one_block_per_stub(kovac_env):
     _seed(kovac_env, _record("zeta-stub", tier=4, origin="m", owner="shadowstrike", public_text="reserved"), _record("alpha-stub"))
     out, err = io.StringIO(), io.StringIO()
@@ -161,6 +195,7 @@ def test_list_on_a_wide_screen_keeps_the_table(kovac_env):
     assert out.getvalue().split("\n")[0].startswith("SLUG        DISPLAY  TIER")
 
 
+@needs_sydney_zone
 def test_fx_f6_list_date_in_sydney_and_pending_shown(kovac_env):
     # 23:30 UTC on 1 December is already 2 December in Sydney.
     _seed(kovac_env, _record("alpha-stub", updated_at="2026-12-01T23:30:00+00:00",
@@ -247,6 +282,15 @@ def test_list_bad_config_exit_14(kovac_env):
     home.mkdir(parents=True)
     (home / "config.toml").write_text("x = \n", encoding="utf-8")
     assert run(["list"], kovac_env)[0] == 14
+
+
+def test_unreadable_config_shows_the_single_quote_hint(kovac_env):
+    home = Path(kovac_env["KOVAC_HOME"])
+    home.mkdir(parents=True)
+    (home / "config.toml").write_text('stubs_dir = "C:\\Users\\Example\\stubs"\n', encoding="utf-8")
+    code, out, err = run(["list"], kovac_env)
+    assert (code, out) == (14, "")
+    assert err.endswith("  hint: On Windows, put folder paths in single quotes, for example stubs_dir = 'D:\\stubs'.\n")
 
 
 def test_list_config_warning_goes_to_stderr(kovac_env):
@@ -527,7 +571,7 @@ def test_console_script_entry_point():
 
 
 def test_python_dash_m(kovac_env):
-    env = {**kovac_env, "PYTHONPATH": str(ROOT / "src")}
+    env = with_process_basics({**kovac_env, "PYTHONPATH": str(ROOT / "src")})
     result = subprocess.run([sys.executable, "-m", "kovac", "version"], capture_output=True, text=True, env=env, check=False)
     assert (result.returncode, result.stdout) == (0, f"kovac {__version__}\n")
 
@@ -537,7 +581,8 @@ def test_output_stays_in_order_when_piped(kovac_env, tmp_path):
     come out in the order kovac printed them."""
     stubs = tmp_path / "stubs"
     stubs.mkdir()
-    env = {**kovac_env, "PYTHONPATH": str(ROOT / "src"), "KOVAC_HANDOVER_DIR": str(tmp_path / "handovers")}
+    env = with_process_basics(
+        {**kovac_env, "PYTHONPATH": str(ROOT / "src"), "KOVAC_HANDOVER_DIR": str(tmp_path / "handovers")})
     assert "PYTHONUNBUFFERED" not in env
     result = subprocess.run(
         [sys.executable, "-m", "kovac", "inventory", "--stubs-dir", str(stubs), "--scan-root", str(tmp_path / "nowhere")],

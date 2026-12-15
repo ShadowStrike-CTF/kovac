@@ -38,7 +38,7 @@ from kovac.core.models import (
 )
 from kovac.core.pypi import PYPI_JSON_URL, PyPIClient
 from kovac.core.runstate import RunJournal
-from kovac.core.sdist import NOT_RUN, Builder, check_sdist, python_build
+from kovac.core.sdist import NOT_RUN, NOT_RUN_REASON, Builder, check_sdist, python_build
 from kovac.core.template import TemplateSource
 from kovac.core.workflow import Context, Mark, Step, Workflow, step_line
 
@@ -102,6 +102,10 @@ PROMPT_GATE = (
     "  Owner: {org} · Repository: {repo} · Workflow: publish.yml · Environment: pypi\n"
     "Is the trusted publisher configured? [y/N]: "
 )
+#: Shown for the create step when an existing empty repository was used: nothing was created.
+EXISTING_REPO_REASON = "not created: the existing empty repository was used"
+#: Why the trusted-publisher check is not run when no tag is wanted.
+NO_TAG_REASON = "not run: --no-tag"
 W7_TEXT = (
     "The GitHub steps have not passed their contract tests yet. --full creates the repo, "
     "pushes and tags, and the tag publishes to PyPI."
@@ -436,7 +440,7 @@ class NewRun:
             if not self._confirm(PROMPT_W1):
                 raise error("declined_reuse", org=spec.org, repo=spec.repo)
         where = f"GET https://api.github.com/repos/{spec.org}/{spec.repo} → " if status.state != GitHubState.NOT_CHECKED else ""
-        return {"evidence": where + github_text(status)}
+        return {"evidence": where + github_text(status), "state": str(status.state), "url": status.url}
 
     def _generate_done(self, flow: Workflow) -> bool:
         return self.target.is_dir() and read_stub_marker(self.target) == self.spec.slug
@@ -481,6 +485,11 @@ class NewRun:
 
     def _step_create_repo(self, flow: Workflow) -> dict[str, Any]:
         spec = self.spec
+        checked = flow.data.get("github") or {}
+        if checked.get("state") == GitHubState.EXISTS_EMPTY:
+            # The check found it empty and the person chose to use it: nothing to create.
+            return {"html_url": checked.get("url") or f"https://github.com/{spec.org}/{spec.repo}",
+                    "clone_url": clone_url(spec.org, spec.repo), "existed_empty": True}
         public_line = self.rules.public_line(spec.tier, str(spec.public_text), spec.display_name)
         created = self.deps.github.create_repo(spec.org, spec.repo, public_line)
         return {"html_url": created.html_url, "clone_url": created.clone_url, "existed_empty": created.existed_empty}
@@ -539,12 +548,16 @@ class NewRun:
         head = git.head(self.target)
         return head is not None and git.ls_remote("origin", f"refs/tags/{self.tag}", self.target) == head
 
+    def _gate_skip(self, flow: Workflow) -> str | None:
+        """With --no-tag nothing is checked: the step is shown as not run, never as done."""
+        return NO_TAG_REASON if self.opts.no_tag else None
+
     def _step_gate(self, flow: Workflow) -> dict[str, Any]:
-        if self.opts.no_tag:
-            return {"confirmed": False, "reason": "--no-tag"}
         prompt = PROMPT_GATE.format(version=self.version, org=self.spec.org, repo=self.spec.repo)
         if self.opts.yes:
-            return {"confirmed": True}
+            # --yes never answers this question: it is not asked, so it is not confirmed
+            # and the tag is not pushed. Only a person's own "y" pushes the tag.
+            return {"confirmed": False, "reason": "--yes"}
         if self.opts.no_input:
             return {"confirmed": False, "reason": "--no-input"}
         return {"confirmed": self.ctx.prompter.confirm(prompt)}
@@ -605,18 +618,20 @@ class NewRun:
             Step("github", "GitHub check", self._step_github,
                  skip=lambda flow: GITHUB_NOT_CHECKED if self.deps.github is None else None),
             Step("generate", "Generate stub", self._step_generate, self._generate_done),
-            Step("sdist", "Sdist check", self._step_sdist),
+            Step("sdist", "Sdist check", self._step_sdist,
+                 not_run=lambda data: None if data.get("ran", True) else NOT_RUN_REASON),
         ]
         if self.full:
             steps += [
-                Step("create_repo", "Create GitHub repository", self._step_create_repo),
+                Step("create_repo", "Create GitHub repository", self._step_create_repo,
+                     not_run=lambda data: EXISTING_REPO_REASON if data.get("existed_empty") else None),
                 Step("environment", 'Create "pypi" environment', self._step_environment),
             ]
         steps.append(Step("commit", "Initial commit", self._step_commit, self._commit_done))
         if self.full:
             steps += [
                 Step("push", "Push to main", self._step_push, self._push_done),
-                Step("gate", "Trusted-publisher check", self._step_gate, self._tag_done),
+                Step("gate", "Trusted-publisher check", self._step_gate, self._tag_done, skip=self._gate_skip),
                 Step("tag", f"Tag {self.tag}", self._step_tag, self._tag_done, wanted=self._tag_wanted),
             ]
         steps.append(Step("record", "Record in registry", self._step_record, self._record_done))
@@ -700,7 +715,12 @@ class NewRun:
         if name == "push":
             return f"git ls-remote origin refs/heads/main → {data.get('remote_head')}"
         if name == "gate":
-            return "trusted publisher confirmed configured"
+            # From what happened at the gate, never a fixed text.
+            if data.get("reason") in ("--yes", "--no-input"):
+                return f"not asked ({data['reason']})"
+            if data.get("confirmed"):
+                return "trusted publisher confirmed configured"
+            return "trusted publisher not confirmed (the answer was no)"
         if name == "tag":
             return f"git ls-remote origin refs/tags/{self.tag} → {data.get('remote')}"
         if name == "record":
@@ -742,7 +762,7 @@ class NewRun:
                 "TEMPLATE_GUIDE.md, CLAUDE.md or CLAUDE.local.md would be published.",
                 (handover.temp_dir_command(shell), "python -m pip install build",
                  f"python -m build --sdist --outdir {q(spec.slug + '_sdist')} {path}",
-                 f"python -m tarfile -l {q(spec.slug + '_sdist')}/{spec.slug}-{self.version}.tar.gz"),
+                 f"python -m tarfile -l {q(f'{spec.slug}_sdist/{spec.slug}-{self.version}.tar.gz')}"),
                 "a member list with no TEMPLATE_GUIDE.md, CLAUDE.md or CLAUDE.local.md",
                 "None of the three names is listed.",
             ))

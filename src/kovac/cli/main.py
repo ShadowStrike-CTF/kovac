@@ -19,6 +19,7 @@ from kovac.cli.wizard import TerminalPrompter, TerminalReporter
 from kovac.cli.render import (
     LIST_COLUMNS,
     LIST_LABELS,
+    PENDING_NOTE,
     Terminal,
     check_json,
     colour_enabled,
@@ -116,7 +117,7 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     new.add_argument("-T", "--template", help="Template folder or .zip (default: the bundled one).")
     new.add_argument("-w", "--workspace", help="Folder the stub is made in, as WORKSPACE/REPO.")
     new.add_argument("--force", action="store_true", help="Continue even if PyPI reports the name taken or unknown.")
-    new.add_argument("-y", "--yes", action="store_true", help="Answer yes to every confirmation.")
+    new.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmations (never to the tag push).")
     new.add_argument("--no-input", action="store_true", help="Never ask; a missing field stops the run.")
     new.add_argument("--no-tag", action="store_true", help="Do not tag (the run ends PARTIAL).")
     new.add_argument("--resume", action="store_true", help="Continue the unfinished run for SLUG.")
@@ -236,6 +237,9 @@ def _cmd_list(args, term: Terminal, env, http, parser: argparse.ArgumentParser) 
         return ExitCode.OK
     for row in fit(list_rows(shown), LIST_COLUMNS, LIST_LABELS, term.width):
         term.line(row)
+    term.line()
+    for text in PENDING_NOTE:
+        term.line(text)
     return ExitCode.OK
 
 
@@ -466,7 +470,7 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
     )
     info = term.note if args.json else term.line
     info(f"Stubs folder: {result.stubs_dir}")
-    set_stubs_dir = f'add a line like stubs_dir = "<folder>" to {config.path}, or pass --stubs-dir'
+    set_stubs_dir = f"add a line like stubs_dir = '<folder>' to {config.path}, or pass --stubs-dir"
     if not result.stubs_dir_found:
         info(f"  This folder does not exist. To look in another one, {set_stubs_dir}.")
     elif not any(row.group != inv.GROUP_DEV for row in result.rows):
@@ -477,7 +481,7 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
             term.warning(f"Scan root {root} does not exist; it was skipped.")
     else:
         info("Scan roots: none set, so development was not checked.")
-        info(f'  To compare with your development repos, add a line like scan_roots = ["<folder>"] to {config.path}.')
+        info(f"  To compare with your development repos, add a line like scan_roots = ['<folder>'] to {config.path}.")
     if not config.path.is_file():
         info(f"  {config.path} does not exist yet: create it as a plain text file. "
              "Write folder paths with / (also on Windows).")
@@ -500,7 +504,7 @@ def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
         if result.rows and not config.folder_notes:
             term.line(f"To show a note on a folder's row, add these lines to {config.path}:")
             term.line("  [folder_notes]")
-            term.line('  folder-name = "your note"')
+            term.line("  folder-name = 'your note'")
 
     clock = extras.get("clock") or utc_now
     now = clock()

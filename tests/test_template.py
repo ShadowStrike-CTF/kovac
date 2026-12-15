@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import os
 import tomllib
 import zipfile
 from pathlib import Path
@@ -355,7 +356,9 @@ def test_zip_slip_members_are_refused(tmp_path, name):
     with pytest.raises(TemplateError) as info:
         TemplateSource.from_zip(path)
     assert info.value.key == "template_unsafe_member"
-    assert info.value.message == f"Template archive {path} has an unsafe member {name}."
+    # zipfile itself turns the platform's separator into "/" (on Windows, "\" too).
+    shown = name.replace(os.sep, "/")
+    assert info.value.message == f"Template archive {path} has an unsafe member {shown}."
 
 
 def test_not_a_zip_file(tmp_path):

@@ -12,11 +12,12 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from conftest import TEST_GIT_EMAIL, TEST_GIT_NAME, sealed_git_env
+from conftest import TEST_GIT_EMAIL, TEST_GIT_NAME, needs_sydney_zone, sealed_git_env
 from fakes import MADE_UP_MARKER, FakeHttp, ScriptedPrompter, response
 from test_template import REAL_STUBS
 
 from kovac.cli.main import main
+from kovac.core import handover
 from kovac.core.git import GitRunner
 from kovac.core.http import TransportError
 from kovac.core.registry import Registry
@@ -24,6 +25,9 @@ from kovac.core.registry import Registry
 PYPI = "https://pypi.org/pypi/{}/json"
 GH = "https://api.github.com"
 CLOCK = datetime.datetime(2026, 12, 3, 1, 2, 3, tzinfo=datetime.UTC)
+#: The guide's file-name stamp for CLOCK, from kovac's own time function: Sydney time
+#: where the zone data exists, otherwise this machine's local time.
+STAMP = handover.sydney_time(CLOCK).stamp
 MODEL = "Example Model 1"
 TOKEN = "made-up-token-5f2c9a"
 SIX = [
@@ -81,6 +85,7 @@ def git(env) -> GitRunner:
 
 # --- a prepared run (the default) ----------------------------------------------------
 
+@needs_sydney_zone
 def test_hg01_prepare_run_end_to_end(env):
     http = pypi_free()
     code, out, err, prompter = run(FLAGS, env, http, answers=[True])
@@ -304,7 +309,7 @@ def test_trailer_unset_exit_14(env):
         "kovac: error: Commit trailer model is not configured.",
         "  hint: kovac ends every commit message it makes with a Co-Authored-By line that names this model. "
         f"Add this line to {Path(env['KOVAC_HOME']) / 'config.toml'}: "
-        'trailer_model = "<model name>" (use the name your commit-trailer standard gives, if you have one).',
+        "trailer_model = '<model name>' (use the name your commit-trailer standard gives, if you have one).",
     ]
 
 
@@ -431,6 +436,33 @@ def test_sdist_not_run_is_left_for_the_person(env):
     assert "### 1. Build and list the sdist" in text
 
 
+def test_guide_lists_the_sdist_with_the_whole_path_quoted(env):
+    # PowerShell passes 'a'/b as two arguments, so the path is quoted as one.
+    assert run(FLAGS, env, answers=[True], sdist_builder=no_builder)[0] == 0
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert "\npython -m tarfile -l 'exampletool_sdist/exampletool-0.0.1.tar.gz'\n" in text
+
+
+def test_sdist_not_built_is_never_ticked(env):
+    code, out, _, _ = run(FLAGS, env, answers=[True], sdist_builder=no_builder)
+    assert code == 0
+    lines = out.split("\n")
+    assert "  ✔ Sdist check" not in lines
+    assert "  ↷ Sdist check (not run: the build module is not installed)" in lines
+    record = Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool")
+    assert record.pending[0] == "sdist_check"
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert "| Sdist check |" not in text
+    not_run = text.split("## Not run in this run\n", 1)[1].split("\n\n", 1)[0].split("\n")
+    assert "- Sdist check — not run: the build module is not installed" in not_run
+
+
+def test_sdist_built_is_ticked(env):
+    code, out, _, _ = run(FLAGS, env, answers=[True])
+    assert code == 0
+    assert "  ✔ Sdist check" in out.split("\n")
+
+
 def test_sdist_with_forbidden_member_exit_10(env):
     def bad_builder(stub, outdir):
         name = outdir / "x.tar.gz"
@@ -499,7 +531,7 @@ def test_hg07_no_handover_file_in_the_stub_or_sdist(env):
 
     assert run(FLAGS, env, answers=[True], sdist_builder=spy_builder)[0] == 0
     assert not any(name.endswith(".md") and "handover" in name for name in git(env).ls_files(stub_dir(env)))
-    assert not any("handover" in name or name.endswith(".new.20261203-120203.md") for name in seen["members"])
+    assert not any("handover" in name or name.endswith(f".new.{STAMP}.md") for name in seen["members"])
 
 
 def test_hg08_dry_run_writes_only_the_guide(env):
@@ -575,6 +607,50 @@ def _full_env(env, tmp_path):
     return bare
 
 
+def test_existing_empty_repository_is_used_without_trying_to_create_it(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    http = pypi_free()
+    http.add("GET", f"{GH}/users/Example-Org", response(200, {"type": "User"}))
+    http.add("GET", f"{GH}/repos/Example-Org/exampletool",
+             response(200, {"html_url": "https://github.com/Example-Org/exampletool"}))
+    http.add("GET", f"{GH}/repos/Example-Org/exampletool/commits?per_page=1",
+             response(409, {"message": "Git Repository is empty."}))
+    http.add("PUT", f"{GH}/repos/Example-Org/exampletool/environments/pypi", response(200, {"name": "pypi"}))
+    no_yes = [arg for arg in FLAGS if arg != "-y"]
+    code, out, err, prompter = run(no_yes + ["--full", "--no-tag"], env, http,
+                                   answers=[True, True, True, True], remote_url=lambda org, repo: str(bare))
+    assert code == 0, err
+    assert "Use this existing empty repository? [y/N]: " in prompter.prompts
+    assert [c for c in http.calls if c.method == "POST"] == []
+    lines = out.split("\n")
+    assert "  ↷ Create GitHub repository (not created: the existing empty repository was used)" in lines
+    assert "  ✔ Create GitHub repository" not in lines
+    stub, runner = stub_dir(env), git(env)
+    assert runner.ls_remote(str(bare), "refs/heads/main") == runner.head(stub)
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert "| Create GitHub repository |" not in text
+    assert "- Create GitHub repository — not created: the existing empty repository was used" in _not_run_lines(text)
+    assert "### 1. Create the GitHub repository" not in text
+
+
+def _not_run_lines(guide_text):
+    return guide_text.split("## Not run in this run\n", 1)[1].split("\n\n", 1)[0].split("\n")
+
+
+def test_no_tag_never_says_the_trusted_publisher_was_checked(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    code, out, err, _ = run(FLAGS + ["--full", "--no-tag"], env, _full_http(bare), answers=[True])
+    assert code == 0, err
+    lines = out.split("\n")
+    assert "  ↷ Trusted-publisher check (not run: --no-tag)" in lines
+    assert "  ✔ Trusted-publisher check" not in lines
+    assert git(env).ls_remote(str(bare), "refs/tags/v0.0.1") is None
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert "confirmed configured" not in text
+    assert "| Trusted-publisher check |" not in text
+    assert "- Trusted-publisher check — not run: --no-tag" in _not_run_lines(text)
+
+
 def test_w7_is_asked_and_no_means_nothing_written(env, tmp_path):
     bare = _full_env(env, tmp_path)
     code, _, err, prompter = run(FLAGS[:-1] + ["--full"], env, _full_http(bare), answers=[True, True, False])
@@ -614,9 +690,69 @@ def test_hg02_gate_declined_partial_then_resume_completes(env, tmp_path):
     assert record.last_tag == "v0.0.1" and record.pending == []
     assert [h.action for h in record.history] == ["new"]
     assert not (Path(env["KOVAC_HOME"]) / "runs" / "exampletool.new.json").exists()
-    second = Path(env["KOVAC_HANDOVER_DIR"]) / "exampletool.new.20261203-120203-2.md"
+    second = Path(env["KOVAC_HANDOVER_DIR"]) / f"exampletool.new.{STAMP}-2.md"
     assert second.read_text(encoding="utf-8").startswith("# Example Tool stub — handover (new, COMPLETE)")
     assert len(guides(env)) == 2
+
+
+def _gate_rows(guide_text):
+    return [line for line in guide_text.split("\n") if line.startswith("| Trusted-publisher check |")]
+
+
+def test_guide_says_the_trusted_publisher_was_not_confirmed_when_the_answer_was_no(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    no_yes = [arg for arg in FLAGS if arg != "-y"]
+    code, _, err, _ = run(no_yes + ["--full"], env, _full_http(bare), answers=[True, True, True, False])
+    assert code == 0, err
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert _gate_rows(text) == ["| Trusted-publisher check | trusted publisher not confirmed (the answer was no) |"]
+    assert "confirmed configured" not in text
+
+
+def test_guide_says_the_trusted_publisher_was_not_asked_with_no_input(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    http = _full_http(bare)
+    no_yes = [arg for arg in FLAGS if arg != "-y"]
+    assert run(no_yes + ["--full"], env, http, answers=[True, True, True, False])[0] == 0
+    code, _, err, _ = run(["new", "exampletool", "--resume", "--no-input"], env, http)
+    assert code == 0, err
+    resumed = (Path(env["KOVAC_HANDOVER_DIR"]) / f"exampletool.new.{STAMP}-2.md").read_text(encoding="utf-8")
+    assert _gate_rows(resumed) == ["| Trusted-publisher check | not asked (--no-input) |"]
+    assert "confirmed configured" not in resumed
+
+
+def test_yes_alone_never_pushes_the_tag(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    code, out, err, prompter = run(FLAGS + ["--full"], env, _full_http(bare), answers=[True])
+    assert code == 0, err
+    assert not any(p.startswith("Before tagging:") for p in prompter.prompts)
+    assert git(env).ls_remote(str(bare), "refs/tags/v0.0.1") is None
+    assert "  ✔ Tag v0.0.1" not in out.split("\n")
+    assert "Tag not pushed. When the trusted publisher is configured, run:" in out
+    assert "kovac — scaffold PARTIAL: Example Tool (pending: add the trusted publisher on PyPI, push the tag)" in out
+    record = Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool")
+    assert record.last_tag is None and record.pending[-2:] == ["trusted_publisher", "tag"]
+
+
+def test_guide_says_the_trusted_publisher_was_not_asked_with_no_input_and_yes(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    flags = ["new", "exampletool", "-d", "Example Tool", "-t", "4", "-g", "c", "-x", "reserved",
+             "-r", "exampletool", "-y", "--no-input", "--full"]
+    code, _, err, prompter = run(flags, env, _full_http(bare))
+    assert code == 0, err
+    assert prompter.prompts == []
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert _gate_rows(text) == ["| Trusted-publisher check | not asked (--yes) |"]
+    assert "confirmed configured" not in text
+
+
+def test_guide_says_the_trusted_publisher_was_confirmed_when_the_answer_was_yes(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    no_yes = [arg for arg in FLAGS if arg != "-y"]
+    code, _, err, _ = run(no_yes + ["--full"], env, _full_http(bare), answers=[True, True, True, True])
+    assert code == 0, err
+    text = guides(env)[0].read_text(encoding="utf-8")
+    assert _gate_rows(text) == ["| Trusted-publisher check | trusted publisher confirmed configured |"]
 
 
 def test_hg03_push_failure_failed_guide(env, tmp_path):
@@ -642,12 +778,13 @@ def test_environment_failure_is_a_warning_and_pending(env, tmp_path):
     bare = _full_env(env, tmp_path)
     http = _full_http(bare)
     http.add("PUT", f"{GH}/repos/Example-Org/exampletool/environments/pypi", response(422, {"message": "nope"}))
-    code, out, err, _ = run(FLAGS + ["--full"], env, http, answers=[True, True])
+    code, out, err, _ = run(FLAGS + ["--full"], env, http, answers=[True])
     assert code == 0, err
     assert 'kovac: warning: Could not create the "pypi" environment (HTTP 422: nope). Create it manually:' in err
-    assert "kovac — scaffold PARTIAL: Example Tool (pending: create the pypi environment)" in out
+    assert ("kovac — scaffold PARTIAL: Example Tool (pending: create the pypi environment, "
+            "add the trusted publisher on PyPI, push the tag)") in out
     record = Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool")
-    assert record.pending == ["pypi_environment"] and record.last_tag == "v0.0.1"
+    assert record.pending == ["pypi_environment", "trusted_publisher", "tag"] and record.last_tag is None
 
 
 def test_full_without_token_exit_6(env):

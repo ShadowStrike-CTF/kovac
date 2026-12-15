@@ -15,9 +15,12 @@ import datetime
 import hashlib
 import os
 import platform
+import shutil
+import stat
 import sys
 from collections import defaultdict
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pytest
 
@@ -39,6 +42,41 @@ FOOTER = [
     "Aut Viam Inveniam Aut Faciam",
 ]
 SECTION_PREFIX = "[python "
+
+
+def _sydney_zone_available() -> bool:
+    try:
+        ZoneInfo("Australia/Sydney")
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return False
+    return True
+
+
+#: For a test whose expected text shows a Sydney date or time. Without the zone data
+#: (Windows with no tzdata package) kovac labels local time instead, by design.
+needs_sydney_zone = pytest.mark.skipif(
+    not _sydney_zone_available(), reason="the system has no time zone data for Australia/Sydney"
+)
+
+
+def with_process_basics(env: dict[str, str]) -> dict[str, str]:
+    """``env`` plus what a child process needs to start on Windows: PATH (to find git)
+    and SYSTEMROOT (some Python builds cannot load ssl without it)."""
+    extra = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT") if os.environ.get(name)}
+    return {**env, **extra}
+
+
+def remove_tree(path: Path) -> None:
+    """``shutil.rmtree`` that also removes read-only files, as git writes its objects on Windows."""
+
+    def clear_and_retry(func, name, _info):  # noqa: ANN001
+        os.chmod(name, stat.S_IWRITE)
+        func(name)
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=clear_and_retry)
+    else:
+        shutil.rmtree(path, onerror=clear_and_retry)
 
 
 @pytest.fixture
