@@ -83,8 +83,13 @@ def text_prompt(rules, tier: int, display: str) -> str:
     )
 
 
+def pending_word(key: str) -> str:
+    """One pending step in the words shown on screen."""
+    return PENDING_WORDS.get(key, key.replace("_", " "))
+
+
 def pending_words(keys: list[str]) -> str:
-    return ", ".join(PENDING_WORDS.get(key, key.replace("_", " ")) for key in keys)
+    return ", ".join(pending_word(key) for key in keys)
 
 
 def tier_words(tier: int, entry) -> str:

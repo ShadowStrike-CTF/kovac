@@ -26,6 +26,7 @@ from kovac.cli.render import (
     fit,
     github_line,
     list_rows,
+    pending_lines,
     pypi_lines,
 )
 from kovac.core import adopt as adoption
@@ -90,6 +91,7 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
 
     listing = commands.add_parser("list", help="Show the stubs recorded on this machine.")
     _add_global_options(listing, top_level=False)
+    listing.add_argument("slug", metavar="SLUG", nargs="?", help="Show one stub's steps still to do, in words.")
     listing.add_argument("-g", "--origin", help="Show only this origin.")
     listing.add_argument("--owner", help="Show only this owner.")
     listing.add_argument("--json", action="store_true", help="Print the entries as JSON.")
@@ -217,6 +219,8 @@ def _cmd_list(args, term: Terminal, env, http, parser: argparse.ArgumentParser) 
                 )
     registry = Registry.at_home(config.home)
     records = registry.all()
+    if args.slug is not None and all(r.slug != args.slug for r in records):
+        raise error("not_registered", slug=args.slug)
     if not records:
         if args.json:
             term.line("[]")
@@ -229,6 +233,7 @@ def _cmd_list(args, term: Terminal, env, http, parser: argparse.ArgumentParser) 
         r for r in records
         if (args.origin is None or r.origin == args.origin)
         and (args.owner is None or r.owner == args.owner)
+        and (args.slug is None or r.slug == args.slug)
     ]
     if args.json:
         term.line(json.dumps([record_to_dict(r) for r in shown], indent=2, ensure_ascii=False))
@@ -236,12 +241,25 @@ def _cmd_list(args, term: Terminal, env, http, parser: argparse.ArgumentParser) 
     if not shown:
         term.line("No stubs match the filters.")
         return ExitCode.OK
+    if args.slug is not None:
+        handover_dir = config.get_path("handover_dir")
+        for text in pending_lines(shown[0], handover_dir if _has_guide(handover_dir, args.slug) else None):
+            term.line(text)
+        return ExitCode.OK
     for row in fit(list_rows(shown), LIST_COLUMNS, LIST_LABELS, term.width):
         term.line(row)
     term.line()
     for text in PENDING_NOTE:
         term.line(text)
     return ExitCode.OK
+
+
+def _has_guide(folder, slug: str) -> bool:
+    """Whether the handover folder holds a guide from a ``new`` or ``update`` run of this stub."""
+    try:
+        return any(path.is_file() for command in ("new", "update") for path in folder.glob(f"{slug}.{command}.*.md"))
+    except OSError:
+        return False
 
 
 def _check_exit_code(pypi_state: PyPIState, github: GitHubStatus) -> int:
