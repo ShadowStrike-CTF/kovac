@@ -531,6 +531,44 @@ def test_resume_with_force_is_kept_for_the_next_resume(env):
     assert code == 0, err
 
 
+UNKNOWN_NOT_RUN = "  ↷ PyPI check (not run: PyPI could not be reached; --force)"
+TAKEN_NOT_RUN = "  ↷ PyPI check (not run: PyPI shows the name as taken; --force)"
+
+
+def test_forced_unknown_pypi_answer_is_shown_as_not_run(env):
+    code, out, err, _ = run(FLAGS + ["--force"], env, _pypi_down(), answers=[True])
+    assert code == 0, err
+    assert UNKNOWN_NOT_RUN in out.split("\n")
+    assert "✔ PyPI check" not in out
+    assert 'kovac: warning: Continuing although PyPI reports "exampletool" as unknown (--force).' in err
+    [guide] = guides(env)
+    text = guide.read_text(encoding="utf-8")
+    assert "- PyPI check — not run: PyPI could not be reached; --force\n" in text
+    assert "| PyPI check |" not in text
+
+
+def test_forced_taken_pypi_answer_is_shown_as_not_run(env):
+    code, out, err, _ = run(FLAGS + ["--force"], env, _taken(), answers=[True])
+    assert code == 0, err
+    assert TAKEN_NOT_RUN in out.split("\n")
+    assert "✔ PyPI check" not in out
+
+
+def test_forced_unknown_pypi_answer_in_a_dry_run_is_shown_as_not_run(env):
+    code, out, err, _ = run(FLAGS + ["--force", "-n"], env, _pypi_down(), answers=[True])
+    assert code == 0, err
+    assert UNKNOWN_NOT_RUN in out.split("\n")
+    assert "✔ PyPI check" not in out
+
+
+def test_resumed_forced_pypi_check_is_shown_as_not_run(env):
+    assert run(FLAGS, env, _pypi_down(), answers=[True])[0] == 7
+    code, out, err, _ = run(["new", "exampletool", "--resume", "--force"], env, _pypi_down())
+    assert code == 0, err
+    assert UNKNOWN_NOT_RUN in out.split("\n")
+    assert "✔ PyPI check" not in out
+
+
 def test_github_repo_exists_exit_5(env):
     env["GITHUB_TOKEN"] = TOKEN
     http = pypi_free()

@@ -111,6 +111,11 @@ PROMPT_GATE = (
 EXISTING_REPO_REASON = "not created: the existing empty repository was used"
 #: Why the trusted-publisher check is not run when no tag is wanted.
 NO_TAG_REASON = "not run: --no-tag"
+#: Why the PyPI check did no work when --force passed an answer that was not "available".
+PYPI_FORCED_REASONS = {
+    "unknown": "not run: PyPI could not be reached; --force",
+    "taken": "not run: PyPI shows the name as taken; --force",
+}
 #: The PyPI hint in a dry run, which leaves no run to resume.
 PYPI_UNKNOWN_DRY_RUN_HINT = "Check your connection, or re-run with --force to skip the check."
 W7_TEXT = (
@@ -434,7 +439,10 @@ class NewRun:
                 "(--force). Publishing will fail unless you own this project."
             )
         url = PYPI_JSON_URL.format(slug=slug)
-        return {"evidence": f"GET {url} → {pypi_text(status)}"}
+        data = {"evidence": f"GET {url} → {pypi_text(status)}"}
+        if status.state != PyPIState.AVAILABLE_UNCONFIRMED:
+            data["forced"] = status.state.value
+        return data
 
     def _step_github(self, flow: Workflow) -> dict[str, Any]:
         if self.github_status is None:
@@ -629,7 +637,8 @@ class NewRun:
 
     def steps(self) -> list[Step]:
         steps = [
-            Step("pypi", "PyPI check", self._step_pypi),
+            Step("pypi", "PyPI check", self._step_pypi,
+                 not_run=lambda data: PYPI_FORCED_REASONS.get(data.get("forced", ""))),
             Step("github", "GitHub check", self._step_github,
                  skip=lambda flow: GITHUB_NOT_CHECKED if self.deps.github is None else None),
             Step("generate", "Generate stub", self._step_generate, self._generate_done),
@@ -950,8 +959,9 @@ class NewRun:
                 except KovacError as exc:
                     record.mark = Mark.FAILED
                     return self._finish(RunStatus.FAILED, int(exc.exit_code), exc, write_progress=False)
-                record.mark = Mark.DONE
-                self.ctx.reporter.step(record.mark, f"  ✔ {step.label}")
+                reason = step.not_run(self.flow.data[step.name] or {}) if step.not_run is not None else None
+                record.mark, record.reason = (Mark.SKIPPED, reason) if reason else (Mark.DONE, None)
+                self.ctx.reporter.step(record.mark, step_line(record.mark, step.label, reason))
         self.ctx.reporter.info("Planned steps:")
         for step, record in zip(self.flow.steps, self.flow.records):
             if record.mark == Mark.NOT_STARTED:
