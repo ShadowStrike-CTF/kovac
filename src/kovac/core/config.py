@@ -128,6 +128,19 @@ class Config:
         the workspace setting (its variable, config, or the current folder)."""
         return self.get_path("stubs_dir", flag) or self.get_path("workspace")
 
+    def stubs_folder_source(self, flag: str | None = None, flag_name: str = "--stubs-dir") -> str:
+        """Where ``stubs_folder`` came from, in words for the screen (same order)."""
+        if flag:
+            return f"from {flag_name}"
+        if self.file_values.get("stubs_dir"):
+            return f"from stubs_dir in {self.path}"
+        workspace_var = KEYS["workspace"]
+        if workspace_var and self.env.get(workspace_var):
+            return f"from the {workspace_var} variable"
+        if self.file_values.get("workspace"):
+            return f"from workspace in {self.path}"
+        return f"the current folder: no stubs_dir in {self.path}"
+
     def stubs_folder_set(self, flag: str | None = None) -> bool:
         """Whether the stubs folder was chosen: the flag, config ``stubs_dir``, or a
         workspace set by its variable or the config file. False when only the

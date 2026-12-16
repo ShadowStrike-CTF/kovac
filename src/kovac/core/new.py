@@ -83,8 +83,13 @@ def text_prompt(rules, tier: int, display: str) -> str:
     )
 
 
+def pending_word(key: str) -> str:
+    """One pending step in the words shown on screen."""
+    return PENDING_WORDS.get(key, key.replace("_", " "))
+
+
 def pending_words(keys: list[str]) -> str:
-    return ", ".join(PENDING_WORDS.get(key, key.replace("_", " ")) for key in keys)
+    return ", ".join(pending_word(key) for key in keys)
 
 
 def tier_words(tier: int, entry) -> str:
@@ -107,7 +112,7 @@ EXISTING_REPO_REASON = "not created: the existing empty repository was used"
 #: Why the trusted-publisher check is not run when no tag is wanted.
 NO_TAG_REASON = "not run: --no-tag"
 W7_TEXT = (
-    "The GitHub steps have not passed their contract tests yet. --full creates the repo, "
+    "Creating a GitHub repository has not passed its contract test yet. --full creates the repo, "
     "pushes and tags, and the tag publishes to PyPI."
 )
 
@@ -127,6 +132,8 @@ class NewOptions:
     repo: str | None = None
     org: str = ""
     workspace: Path = Path(".")
+    folder_source: str = ""
+    """Which setting chose ``workspace``, in words for the summary."""
     handover_dir: Path = Path(".")
     template: Path | None = None
     force: bool = False
@@ -379,6 +386,7 @@ class NewRun:
     def summary_lines(self) -> list[str]:
         spec, entry = self.spec, self.rules.tier(self.spec.tier)
         public_line = self.rules.public_line(spec.tier, str(spec.public_text), spec.display_name)
+        folder = [f"  Folder    : {self.opts.workspace} ({self.opts.folder_source})"] if self.opts.folder_source else []
         return [
             "About to scaffold:",
             f"  Package   : {spec.slug}  (import {spec.import_name})",
@@ -388,6 +396,7 @@ class NewRun:
             f"  Public    : {public_line}",
             f"  GitHub    : github.com/{spec.org}/{spec.repo}",
             f"  Local     : {self.target}",
+            *folder,
             f"  PyPI      : {pypi_text(self.pypi_status)}",
             f"  Repo      : {github_text(self.github_status)}",
         ]

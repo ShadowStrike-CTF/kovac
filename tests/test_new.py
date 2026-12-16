@@ -176,7 +176,7 @@ def test_wizard_order_and_exact_prompts(env):
         "GitHub repository name [exampletool]: ",
         "Proceed? [y/N]: ",
     ]
-    assert out.split("\n")[:11] == [
+    assert out.split("\n")[:12] == [
         "Internal-marker list: 1 string loaded.",
         "About to scaffold:",
         "  Package   : exampletool  (import exampletool)",
@@ -186,6 +186,7 @@ def test_wizard_order_and_exact_prompts(env):
         "  Public    : ShadowStrike tool. Coming soon.",
         "  GitHub    : github.com/ShadowStrike-CTF/exampletool",
         f"  Local     : {stub_dir(env)}",
+        f"  Folder    : {Path(env['KOVAC_WORKSPACE'])} (from the KOVAC_WORKSPACE variable)",
         "  PyPI      : available — not found on PyPI",
         "  Repo      : not checked (GITHUB_TOKEN not set)",
     ]
@@ -221,6 +222,90 @@ def test_stdlib_name_warns_and_asks(env):
     assert code == 0
     assert '⚠ "json" shadows a Python standard-library module.' in out
     assert prompter.prompts[0] == "Continue with this name? [y/N]: "
+
+
+# --- where the stub is made: the same folder inventory reads -------------------------
+
+def _folder_env(env, tmp_path, monkeypatch, config: dict[str, Path] | None = None, workspace_var: bool = False):
+    """``env`` with the stubs-folder settings chosen by the test, run from a made-up
+    current folder. Returns the env and the current folder."""
+    here = tmp_path / "terminal"
+    here.mkdir()
+    monkeypatch.chdir(here)
+    env = dict(env)
+    if not workspace_var:
+        del env["KOVAC_WORKSPACE"]
+    lines = [f"{key} = '{value.as_posix()}'" for key, value in (config or {}).items()]
+    (Path(env["KOVAC_HOME"]) / "config.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return env, here
+
+
+def _folder_line(out: str) -> str:
+    return next(line for line in out.split("\n") if line.startswith("  Folder    : "))
+
+
+def test_new_makes_the_stub_in_stubs_dir_and_inventory_lists_it(env, tmp_path, monkeypatch):
+    stubs = tmp_path / "made_up_stubs"
+    stubs.mkdir()
+    env, here = _folder_env(env, tmp_path, monkeypatch, {"stubs_dir": stubs})
+    code, out, err, _ = run(FLAGS, env, answers=[True])
+    assert code == 0, err
+    config = Path(env["KOVAC_HOME"]).resolve() / "config.toml"
+    assert _folder_line(out) == f"  Folder    : {stubs.resolve()} (from stubs_dir in {config})"
+    assert f"  Local     : {stubs.resolve() / 'exampletool'}" in out.split("\n")
+    assert (stubs / "exampletool" / ".git" / "kovac-stub").is_file()
+    assert not (here / "exampletool").exists()
+    listed = io.StringIO()
+    assert main(["inventory"], env=env, http=FakeHttp(), out=listed, err=io.StringIO(), clock=lambda: CLOCK) == 0
+    lines = listed.getvalue().split("\n")
+    made = lines.index("Made by kovac (1)")
+    assert lines[made + 2].startswith("  exampletool ")
+
+
+def test_new_prefers_stubs_dir_to_the_workspace_variable(env, tmp_path, monkeypatch):
+    stubs = tmp_path / "made_up_stubs"
+    env, _ = _folder_env(env, tmp_path, monkeypatch, {"stubs_dir": stubs}, workspace_var=True)
+    code, out, err, _ = run(FLAGS, env, answers=[True])
+    assert code == 0, err
+    assert (stubs / "exampletool").is_dir()
+    assert not stub_dir(env).exists()
+
+
+def test_new_workspace_flag_wins_over_stubs_dir(env, tmp_path, monkeypatch):
+    stubs, chosen = tmp_path / "made_up_stubs", tmp_path / "chosen"
+    env, _ = _folder_env(env, tmp_path, monkeypatch, {"stubs_dir": stubs})
+    code, out, err, _ = run(FLAGS + ["--workspace", str(chosen)], env, answers=[True])
+    assert code == 0, err
+    assert _folder_line(out) == f"  Folder    : {chosen.resolve()} (from --workspace)"
+    assert (chosen / "exampletool").is_dir() and not (stubs / "exampletool").exists()
+
+
+def test_new_names_the_workspace_variable(env, tmp_path, monkeypatch):
+    env, _ = _folder_env(env, tmp_path, monkeypatch, workspace_var=True)
+    code, out, err, _ = run(FLAGS, env, answers=[True])
+    assert code == 0, err
+    workspace = Path(env["KOVAC_WORKSPACE"]).resolve()
+    assert _folder_line(out) == f"  Folder    : {workspace} (from the KOVAC_WORKSPACE variable)"
+    assert stub_dir(env).is_dir()
+
+
+def test_new_names_the_workspace_setting(env, tmp_path, monkeypatch):
+    workspace = tmp_path / "made_up_workspace"
+    env, _ = _folder_env(env, tmp_path, monkeypatch, {"workspace": workspace})
+    code, out, err, _ = run(FLAGS, env, answers=[True])
+    assert code == 0, err
+    config = Path(env["KOVAC_HOME"]).resolve() / "config.toml"
+    assert _folder_line(out) == f"  Folder    : {workspace.resolve()} (from workspace in {config})"
+    assert (workspace / "exampletool").is_dir()
+
+
+def test_new_with_no_folder_set_says_it_uses_the_current_folder(env, tmp_path, monkeypatch):
+    env, here = _folder_env(env, tmp_path, monkeypatch)
+    code, out, err, _ = run(FLAGS, env, answers=[True])
+    assert code == 0, err
+    config = Path(env["KOVAC_HOME"]).resolve() / "config.toml"
+    assert _folder_line(out) == f"  Folder    : {here.resolve()} (the current folder: no stubs_dir in {config})"
+    assert (here / "exampletool").is_dir()
 
 
 # --- --no-input, --yes and refusals before anything is written -----------------------
@@ -307,9 +392,9 @@ def test_trailer_unset_exit_14(env):
     assert code == 14
     assert err.split("\n")[:2] == [
         "kovac: error: Commit trailer model is not configured.",
-        "  hint: kovac ends every commit message it makes with a Co-Authored-By line that names this model. "
+        "  hint: kovac adds the rest of the Co-Authored-By line itself. "
         f"Add this line to {Path(env['KOVAC_HOME']) / 'config.toml'}: "
-        "trailer_model = '<model name>' (use the name your commit-trailer standard gives, if you have one).",
+        "trailer_model = '<model name>' (the model name only, not the whole line).",
     ]
 
 
@@ -655,7 +740,8 @@ def test_w7_is_asked_and_no_means_nothing_written(env, tmp_path):
     bare = _full_env(env, tmp_path)
     code, _, err, prompter = run(FLAGS[:-1] + ["--full"], env, _full_http(bare), answers=[True, True, False])
     assert code == 130
-    assert "kovac: warning: The GitHub steps have not passed their contract tests yet." in err
+    assert ("kovac: warning: Creating a GitHub repository has not passed its contract test yet. "
+            "--full creates the repo, pushes and tags, and the tag publishes to PyPI.\n") in err
     assert prompter.prompts[-1] == "Run the GitHub and PyPI steps now? [y/N]: "
     assert not stub_dir(env).exists()
 
@@ -790,6 +876,19 @@ def test_environment_failure_is_a_warning_and_pending(env, tmp_path):
 def test_full_without_token_exit_6(env):
     code, _, err, _ = run(FLAGS + ["--full"], env, answers=[True])
     assert code == 6 and err.startswith("kovac: error: GITHUB_TOKEN is not set.")
+
+
+def test_full_without_token_names_the_permissions_and_git_sign_in(env):
+    http = FakeHttp()
+    code, out, err, _ = run(FLAGS + ["--full", "--org", "Example-Org"], env, http, answers=[True])
+    assert code == 6
+    assert err.split("\n")[:2] == [
+        "kovac: error: GITHUB_TOKEN is not set.",
+        "  hint: Create a fine-grained token for Example-Org with Administration read/write and Contents read "
+        "(to check that a private repository is empty, kovac lists its commits). "
+        "Pushes use git's own sign-in, not this token. Then set GITHUB_TOKEN.",
+    ]
+    assert http.calls == [] and not stub_dir(env).exists()
 
 
 def test_journal_holds_no_token(env, tmp_path):

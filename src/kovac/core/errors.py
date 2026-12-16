@@ -98,8 +98,9 @@ MESSAGES: dict[str, MessageSpec] = {
     "github_no_token": MessageSpec(
         ExitCode.GITHUB_AUTH,
         "GITHUB_TOKEN is not set.",
-        "Create a fine-grained token for {org} with Administration and Contents "
-        "read/write, then set GITHUB_TOKEN.",
+        "Create a fine-grained token for {org} with Administration read/write and Contents read "
+        "(to check that a private repository is empty, kovac lists its commits). "
+        "Pushes use git's own sign-in, not this token. Then set GITHUB_TOKEN.",
     ),
     "github_auth": MessageSpec(
         ExitCode.GITHUB_AUTH,
@@ -283,9 +284,9 @@ MESSAGES: dict[str, MessageSpec] = {
     "trailer_unset": MessageSpec(
         ExitCode.CONFIG,
         "Commit trailer model is not configured.",
-        "kovac ends every commit message it makes with a Co-Authored-By line that names this model. "
+        "kovac adds the rest of the Co-Authored-By line itself. "
         "Add this line to {config_path}: trailer_model = '<model name>' "
-        "(use the name your commit-trailer standard gives, if you have one).",
+        "(the model name only, not the whole line).",
     ),
     "trailer_invalid": MessageSpec(
         ExitCode.CONFIG,

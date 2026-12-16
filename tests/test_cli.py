@@ -132,12 +132,62 @@ def test_list_table_sorted_by_slug(kovac_env):
         "zeta-stub   Démo     4     m       shadowstrike  reserved  0.0.1    2026-12-01 Sydney  Example-Org/zeta-stub   0",
         "",
         "PENDING counts the steps still to do for each stub.",
-        "To see them, run: kovac list --json.",
+        "To see one stub's steps, run: kovac list <slug>.",
         "",
     ]
 
 
-NOTE = ["PENDING counts the steps still to do for each stub.", "To see them, run: kovac list --json."]
+NOTE = ["PENDING counts the steps still to do for each stub.", "To see one stub's steps, run: kovac list <slug>."]
+
+
+def _guide(env, name):
+    folder = Path(env["KOVAC_HOME"]) / "handovers"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / name).write_text("made-up guide\n", encoding="utf-8")
+    return folder.resolve()
+
+
+def test_list_one_stub_shows_its_steps_in_words(kovac_env):
+    _seed(kovac_env, _record("alpha-stub", pending=["github_repo", "push", "tag"]), _record("zeta-stub"))
+    folder = _guide(kovac_env, "alpha-stub.new.20261201-090000.md")
+    code, out, err = run(["list", "alpha-stub"], kovac_env)
+    assert (code, err) == (0, "")
+    assert out.split("\n") == [
+        "Démo (alpha-stub): 3 steps still to do.",
+        "  1. create the GitHub repository",
+        "  2. push to GitHub",
+        "  3. push the tag",
+        f"The handover guide in {folder} says how to do each one.",
+        "",
+    ]
+
+
+def test_list_one_stub_with_one_step_and_no_guide(kovac_env):
+    _seed(kovac_env, _record("alpha-stub", pending=["sdist_check"]))
+    assert run(["list", "alpha-stub"], kovac_env)[1] == "Démo (alpha-stub): 1 step still to do.\n  1. check the sdist\n"
+
+
+def test_list_one_stub_with_nothing_to_do(kovac_env):
+    _seed(kovac_env, _record("alpha-stub"))
+    _guide(kovac_env, "alpha-stub.new.20261201-090000.md")
+    assert run(["list", "alpha-stub"], kovac_env)[:2] == (0, "Démo (alpha-stub): no steps still to do.\n")
+
+
+@pytest.mark.parametrize("seeded", [False, True])
+def test_list_one_stub_not_in_the_registry_exit_12(kovac_env, seeded):
+    if seeded:
+        _seed(kovac_env, _record("alpha-stub"))
+    code, out, err = run(["list", "nostub"], kovac_env)
+    assert (code, out) == (12, "")
+    assert err.startswith('kovac: error: "nostub" is not in kovac\'s registry.')
+
+
+def test_list_one_stub_as_json_is_that_entry_only(kovac_env):
+    _seed(kovac_env, _record("alpha-stub", pending=["push"]), _record("zeta-stub"))
+    code, out, _ = run(["list", "alpha-stub", "--json"], kovac_env)
+    assert code == 0
+    assert [entry["slug"] for entry in json.loads(out)] == ["alpha-stub"]
+    assert json.loads(out)[0]["pending"] == ["push"]
 
 
 @pytest.mark.parametrize("width", [None, 80])

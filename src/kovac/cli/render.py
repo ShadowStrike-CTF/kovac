@@ -5,11 +5,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any, TextIO
 
 from kovac.core.errors import KovacError
 from kovac.core.handover import date_shown
 from kovac.core.models import GitHubState, GitHubStatus, PyPIState, PyPIStatus, StubRecord
+from kovac.core.new import pending_word
 from kovac.core.pypi import AVAILABLE_CAVEAT
 
 RED = "\033[31m"
@@ -23,7 +25,7 @@ LIST_LABELS = ("Slug", "Display", "Tier", "Origin", "Owner", "Text", "Version", 
 NOT_CREATED = "(not created yet)"
 #: Shown under the list, after a blank line: what the PENDING column counts and where to see the steps.
 #: Two lines, each within an 80-column screen.
-PENDING_NOTE = ("PENDING counts the steps still to do for each stub.", "To see them, run: kovac list --json.")
+PENDING_NOTE = ("PENDING counts the steps still to do for each stub.", "To see one stub's steps, run: kovac list <slug>.")
 
 
 def colour_enabled(stream: TextIO, no_color: bool, env: Mapping[str, str]) -> bool:
@@ -141,6 +143,20 @@ def list_rows(records: list[StubRecord]) -> list[tuple[str, ...]]:
             )
         )
     return rows
+
+
+def pending_lines(record: StubRecord, guide_folder: Path | None) -> list[str]:
+    """One stub's steps still to do, numbered, in the words ``new`` uses. The last line
+    names the handover folder only when it holds a guide for this stub."""
+    name = f"{record.display_name or record.slug} ({record.slug})"
+    steps = record.pending or []
+    if not steps:
+        return [f"{name}: no steps still to do."]
+    lines = [f"{name}: {len(steps)} {'step' if len(steps) == 1 else 'steps'} still to do."]
+    lines += [f"  {number}. {pending_word(key)}" for number, key in enumerate(steps, 1)]
+    if guide_folder is not None:
+        lines.append(f"The handover guide in {guide_folder} says how to do each one.")
+    return lines
 
 
 def table(rows: list[tuple[str, ...]], columns: tuple[str, ...] = LIST_COLUMNS) -> list[str]:
