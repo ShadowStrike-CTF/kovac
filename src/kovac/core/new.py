@@ -111,6 +111,8 @@ PROMPT_GATE = (
 EXISTING_REPO_REASON = "not created: the existing empty repository was used"
 #: Why the trusted-publisher check is not run when no tag is wanted.
 NO_TAG_REASON = "not run: --no-tag"
+#: The PyPI hint in a dry run, which leaves no run to resume.
+PYPI_UNKNOWN_DRY_RUN_HINT = "Check your connection, or re-run with --force to skip the check."
 W7_TEXT = (
     "Creating a GitHub repository has not passed its contract test yet. --full creates the repo, "
     "pushes and tags, and the tag publishes to PyPI."
@@ -422,7 +424,11 @@ class NewRun:
                         "pypi_taken", slug=slug, owners=_owners_text(status),
                         version=status.latest_version or "unknown", date=_upload_date(status),
                     )
-                raise error("pypi_unknown", slug=slug, reason=status.reason or "no answer")
+                failure = error("pypi_unknown", slug=slug, reason=status.reason or "no answer")
+                if self.opts.dry_run:
+                    # A dry run leaves no run to resume.
+                    failure.hint = PYPI_UNKNOWN_DRY_RUN_HINT
+                raise failure
             self.ctx.reporter.warning(
                 f'Continuing although PyPI reports "{slug}" as {status.state.value.split("_")[0]} '
                 "(--force). Publishing will fail unless you own this project."
@@ -877,6 +883,10 @@ class NewRun:
             self.spec = spec_from_inputs(inputs["spec"])
             self.full = bool(inputs.get("full"))
             self.opts.no_tag = bool(inputs.get("no_tag")) or self.opts.no_tag
+            if self.opts.force and not inputs.get("force"):
+                # --force given now is kept, and saved for any later resume.
+                inputs["force"] = True
+                journal.save()
             self.opts.force = bool(inputs.get("force"))
             self.target = Path(inputs["target"])
             handover.check_outside(self.opts.handover_dir, self.target)

@@ -80,7 +80,7 @@ MESSAGES: dict[str, MessageSpec] = {
     "pypi_unknown": MessageSpec(
         ExitCode.NETWORK,
         'Could not check PyPI for "{slug}": {reason}.',
-        "Check your connection, or re-run with --force to skip the check.",
+        "Check your connection, or re-run with: kovac new {slug} --resume --force",
     ),
     "github_repo_exists": MessageSpec(
         ExitCode.GITHUB_REPO_EXISTS,

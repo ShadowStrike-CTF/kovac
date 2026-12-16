@@ -486,6 +486,51 @@ def test_pypi_unknown_exit_7(env):
     assert err.startswith('kovac: error: Could not check PyPI for "exampletool": timed out.')
 
 
+def _pypi_down():
+    return FakeHttp().add("GET", PYPI.format("exampletool"), TransportError("timed out"))
+
+
+def _journal(env) -> dict:
+    path = Path(env["KOVAC_HOME"]) / "runs" / "exampletool.new.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_pypi_unknown_hint_says_how_to_resume_with_force(env):
+    code, _, err, _ = run(FLAGS, env, _pypi_down(), answers=[True])
+    assert code == 7
+    assert err.split("\n")[1] == "  hint: Check your connection, or re-run with: kovac new exampletool --resume --force"
+
+
+def test_pypi_unknown_in_a_dry_run_keeps_the_plain_hint(env):
+    code, _, err, _ = run(FLAGS + ["-n"], env, _pypi_down(), answers=[True])
+    assert code == 7
+    assert err.split("\n")[1] == "  hint: Check your connection, or re-run with --force to skip the check."
+    assert not (Path(env["KOVAC_HOME"]) / "runs" / "exampletool.new.json").exists()
+
+
+def test_resume_with_force_goes_past_an_unknown_pypi_answer(env):
+    assert run(FLAGS, env, _pypi_down(), answers=[True])[0] == 7
+    code, out, err, _ = run(["new", "exampletool", "--resume", "--force"], env, _pypi_down())
+    assert code == 0, err
+    assert 'kovac: warning: Continuing although PyPI reports "exampletool" as unknown (--force).' in err
+    assert (stub_dir(env) / ".git").is_dir()
+    assert Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool") is not None
+
+
+def test_resume_with_force_is_kept_for_the_next_resume(env):
+    assert run(FLAGS, env, _pypi_down(), answers=[True])[0] == 7
+    assert _journal(env)["inputs"]["force"] is False
+    blocker = stub_dir(env) / "made-up-file.txt"
+    blocker.parent.mkdir(parents=True)
+    blocker.write_text("in the way\n", encoding="utf-8")
+    code, _, err, _ = run(["new", "exampletool", "--resume", "--force"], env, _pypi_down())
+    assert code == 13, err
+    assert _journal(env)["inputs"]["force"] is True
+    blocker.unlink()
+    code, _, err, _ = run(["new", "exampletool", "--resume"], env, _pypi_down())
+    assert code == 0, err
+
+
 def test_github_repo_exists_exit_5(env):
     env["GITHUB_TOKEN"] = TOKEN
     http = pypi_free()
