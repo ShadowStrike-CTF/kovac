@@ -67,6 +67,8 @@ PROMPT_TEXT = (
 
 #: What each pending step key means, in the words shown on screen. The registry keeps the keys.
 PENDING_WORDS = {
+    "pypi_name_check": "check the name on PyPI",
+    "pypi_name_choice": "choose a name PyPI does not show as taken",
     "sdist_check": "check the sdist",
     "github_repo": "create the GitHub repository",
     "pypi_environment": "create the pypi environment",
@@ -116,6 +118,10 @@ PYPI_FORCED_REASONS = {
     "unknown": "not run: PyPI could not be reached; --force",
     "taken": "not run: PyPI shows the name as taken; --force",
 }
+#: The pending step left when --force carried a run past each PyPI answer.
+PYPI_PENDING_KEYS = {"unknown": "pypi_name_check", "taken": "pypi_name_choice"}
+#: Stops that a resumed run only gets past with --force: PyPI could not be reached.
+FORCE_TO_RESUME = frozenset({"pypi_unknown"})
 #: The PyPI hint in a dry run, which leaves no run to resume.
 PYPI_UNKNOWN_DRY_RUN_HINT = "Check your connection, or re-run with --force to skip the check."
 W7_TEXT = (
@@ -595,6 +601,9 @@ class NewRun:
 
     def pending(self, flow: Workflow) -> list[str]:
         items = []
+        forced = (flow.data.get("pypi") or {}).get("forced")
+        if forced in PYPI_PENDING_KEYS:
+            items.append(PYPI_PENDING_KEYS[forced])
         if not (flow.data.get("sdist") or {}).get("ran", True):
             items.append("sdist_check")
         if not self.full:
@@ -920,7 +929,9 @@ class NewRun:
                  "force": self.opts.force, "target": str(self.target)},
                 self.ctx.now(),
             )
-        self.flow = Workflow(COMMAND, self.spec.slug, self.steps(), self.ctx, journal)
+        self.flow = Workflow(
+            COMMAND, self.spec.slug, self.steps(), self.ctx, journal, force_to_resume=FORCE_TO_RESUME,
+        )
         try:
             self.flow.run()
         except KovacError as exc:

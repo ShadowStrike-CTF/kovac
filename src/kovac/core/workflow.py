@@ -136,6 +136,8 @@ class Workflow:
     records: list[StepRecord] = field(default_factory=list)
     data: dict[str, dict[str, Any]] = field(default_factory=dict)
     failure: KovacError | None = None
+    #: Error keys whose stop is only got past with --force, so the resume command adds it.
+    force_to_resume: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         names = [step.name for step in self.steps]
@@ -208,7 +210,10 @@ class Workflow:
         return lines
 
     def resume_command(self) -> str:
-        return f"kovac {self.command} {self.slug} --resume"
+        command = f"kovac {self.command} {self.slug} --resume"
+        if self.failure is not None and self.failure.key in self.force_to_resume:
+            command += " --force"
+        return command
 
     def marks(self) -> dict[str, Mark]:
         return {record.name: record.mark for record in self.records}

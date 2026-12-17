@@ -31,10 +31,14 @@ def test_fx_f4_tier_shows_the_published_name():
 
 
 def test_fx_f4_pending_steps_in_plain_words():
-    keys = ["sdist_check", "github_repo", "pypi_environment", "push", "trusted_publisher", "tag"]
+    keys = [
+        "pypi_name_check", "pypi_name_choice", "sdist_check", "github_repo", "pypi_environment", "push",
+        "trusted_publisher", "tag",
+    ]
     assert set(PENDING_WORDS) == set(keys)
     shown = pending_words(keys)
-    assert shown == ("check the sdist, create the GitHub repository, create the pypi environment, push to GitHub, "
+    assert shown == ("check the name on PyPI, choose a name PyPI does not show as taken, "
+                     "check the sdist, create the GitHub repository, create the pypi environment, push to GitHub, "
                      "add the trusted publisher on PyPI, push the tag")
     assert "_" not in shown
 
