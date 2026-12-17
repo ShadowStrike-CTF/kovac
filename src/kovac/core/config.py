@@ -139,7 +139,7 @@ class Config:
             return f"from the {workspace_var} variable"
         if self.file_values.get("workspace"):
             return f"from workspace in {self.path}"
-        return f"the current folder: no stubs_dir in {self.path}"
+        return "the current folder: no stubs_dir or workspace is set"
 
     def stubs_folder_set(self, flag: str | None = None) -> bool:
         """Whether the stubs folder was chosen: the flag, config ``stubs_dir``, or a

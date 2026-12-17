@@ -80,7 +80,7 @@ MESSAGES: dict[str, MessageSpec] = {
     "pypi_unknown": MessageSpec(
         ExitCode.NETWORK,
         'Could not check PyPI for "{slug}": {reason}.',
-        "Check your connection, or re-run with --force to skip the check.",
+        "Check your connection, or re-run with: kovac new {slug} --resume --force",
     ),
     "github_repo_exists": MessageSpec(
         ExitCode.GITHUB_REPO_EXISTS,
@@ -215,6 +215,11 @@ MESSAGES: dict[str, MessageSpec] = {
         ExitCode.STUB_NOT_FOUND,
         "\"{slug}\" is not in kovac's registry.",
         'A stub made before kovac must be adopted first: run "kovac adopt {slug}".',
+    ),
+    "list_not_registered": MessageSpec(
+        ExitCode.STUB_NOT_FOUND,
+        "\"{slug}\" is not in kovac's registry.",
+        "Run kovac list to see the stubs recorded on this machine.",
     ),
     "record_not_registered": MessageSpec(
         ExitCode.STUB_NOT_FOUND,

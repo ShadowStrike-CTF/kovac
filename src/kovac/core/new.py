@@ -111,6 +111,13 @@ PROMPT_GATE = (
 EXISTING_REPO_REASON = "not created: the existing empty repository was used"
 #: Why the trusted-publisher check is not run when no tag is wanted.
 NO_TAG_REASON = "not run: --no-tag"
+#: Why the PyPI check did no work when --force passed an answer that was not "available".
+PYPI_FORCED_REASONS = {
+    "unknown": "not run: PyPI could not be reached; --force",
+    "taken": "not run: PyPI shows the name as taken; --force",
+}
+#: The PyPI hint in a dry run, which leaves no run to resume.
+PYPI_UNKNOWN_DRY_RUN_HINT = "Check your connection, or re-run with --force to skip the check."
 W7_TEXT = (
     "Creating a GitHub repository has not passed its contract test yet. --full creates the repo, "
     "pushes and tags, and the tag publishes to PyPI."
@@ -386,7 +393,7 @@ class NewRun:
     def summary_lines(self) -> list[str]:
         spec, entry = self.spec, self.rules.tier(self.spec.tier)
         public_line = self.rules.public_line(spec.tier, str(spec.public_text), spec.display_name)
-        folder = [f"  Folder    : {self.opts.workspace} ({self.opts.folder_source})"] if self.opts.folder_source else []
+        source = f" ({self.opts.folder_source})" if self.opts.folder_source else ""
         return [
             "About to scaffold:",
             f"  Package   : {spec.slug}  (import {spec.import_name})",
@@ -395,8 +402,7 @@ class NewRun:
             f"  Tier      : {tier_words(spec.tier, entry)}, origin {spec.origin}",
             f"  Public    : {public_line}",
             f"  GitHub    : github.com/{spec.org}/{spec.repo}",
-            f"  Local     : {self.target}",
-            *folder,
+            f"  Local     : {self.target}{source}",
             f"  PyPI      : {pypi_text(self.pypi_status)}",
             f"  Repo      : {github_text(self.github_status)}",
         ]
@@ -422,13 +428,20 @@ class NewRun:
                         "pypi_taken", slug=slug, owners=_owners_text(status),
                         version=status.latest_version or "unknown", date=_upload_date(status),
                     )
-                raise error("pypi_unknown", slug=slug, reason=status.reason or "no answer")
+                failure = error("pypi_unknown", slug=slug, reason=status.reason or "no answer")
+                if self.opts.dry_run:
+                    # A dry run leaves no run to resume.
+                    failure.hint = PYPI_UNKNOWN_DRY_RUN_HINT
+                raise failure
             self.ctx.reporter.warning(
                 f'Continuing although PyPI reports "{slug}" as {status.state.value.split("_")[0]} '
                 "(--force). Publishing will fail unless you own this project."
             )
         url = PYPI_JSON_URL.format(slug=slug)
-        return {"evidence": f"GET {url} → {pypi_text(status)}"}
+        data = {"evidence": f"GET {url} → {pypi_text(status)}"}
+        if status.state != PyPIState.AVAILABLE_UNCONFIRMED:
+            data["forced"] = status.state.value
+        return data
 
     def _step_github(self, flow: Workflow) -> dict[str, Any]:
         if self.github_status is None:
@@ -623,7 +636,8 @@ class NewRun:
 
     def steps(self) -> list[Step]:
         steps = [
-            Step("pypi", "PyPI check", self._step_pypi),
+            Step("pypi", "PyPI check", self._step_pypi,
+                 not_run=lambda data: PYPI_FORCED_REASONS.get(data.get("forced", ""))),
             Step("github", "GitHub check", self._step_github,
                  skip=lambda flow: GITHUB_NOT_CHECKED if self.deps.github is None else None),
             Step("generate", "Generate stub", self._step_generate, self._generate_done),
@@ -877,6 +891,10 @@ class NewRun:
             self.spec = spec_from_inputs(inputs["spec"])
             self.full = bool(inputs.get("full"))
             self.opts.no_tag = bool(inputs.get("no_tag")) or self.opts.no_tag
+            if self.opts.force and not inputs.get("force"):
+                # --force given now is kept, and saved for any later resume.
+                inputs["force"] = True
+                journal.save()
             self.opts.force = bool(inputs.get("force"))
             self.target = Path(inputs["target"])
             handover.check_outside(self.opts.handover_dir, self.target)
@@ -940,8 +958,9 @@ class NewRun:
                 except KovacError as exc:
                     record.mark = Mark.FAILED
                     return self._finish(RunStatus.FAILED, int(exc.exit_code), exc, write_progress=False)
-                record.mark = Mark.DONE
-                self.ctx.reporter.step(record.mark, f"  ✔ {step.label}")
+                reason = step.not_run(self.flow.data[step.name] or {}) if step.not_run is not None else None
+                record.mark, record.reason = (Mark.SKIPPED, reason) if reason else (Mark.DONE, None)
+                self.ctx.reporter.step(record.mark, step_line(record.mark, step.label, reason))
         self.ctx.reporter.info("Planned steps:")
         for step, record in zip(self.flow.steps, self.flow.records):
             if record.mark == Mark.NOT_STARTED:

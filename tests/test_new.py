@@ -176,7 +176,7 @@ def test_wizard_order_and_exact_prompts(env):
         "GitHub repository name [exampletool]: ",
         "Proceed? [y/N]: ",
     ]
-    assert out.split("\n")[:12] == [
+    assert out.split("\n")[:11] == [
         "Internal-marker list: 1 string loaded.",
         "About to scaffold:",
         "  Package   : exampletool  (import exampletool)",
@@ -185,8 +185,7 @@ def test_wizard_order_and_exact_prompts(env):
         "  Tier      : Tier 3 (ShadowStrike), origin c",
         "  Public    : ShadowStrike tool. Coming soon.",
         "  GitHub    : github.com/ShadowStrike-CTF/exampletool",
-        f"  Local     : {stub_dir(env)}",
-        f"  Folder    : {Path(env['KOVAC_WORKSPACE'])} (from the KOVAC_WORKSPACE variable)",
+        f"  Local     : {stub_dir(env)} (from the KOVAC_WORKSPACE variable)",
         "  PyPI      : available — not found on PyPI",
         "  Repo      : not checked (GITHUB_TOKEN not set)",
     ]
@@ -240,8 +239,10 @@ def _folder_env(env, tmp_path, monkeypatch, config: dict[str, Path] | None = Non
     return env, here
 
 
-def _folder_line(out: str) -> str:
-    return next(line for line in out.split("\n") if line.startswith("  Folder    : "))
+def _local_line(out: str) -> str:
+    lines = out.split("\n")
+    assert not any(line.startswith("  Folder") for line in lines)
+    return next(line for line in lines if line.startswith("  Local     : "))
 
 
 def test_new_makes_the_stub_in_stubs_dir_and_inventory_lists_it(env, tmp_path, monkeypatch):
@@ -251,8 +252,7 @@ def test_new_makes_the_stub_in_stubs_dir_and_inventory_lists_it(env, tmp_path, m
     code, out, err, _ = run(FLAGS, env, answers=[True])
     assert code == 0, err
     config = Path(env["KOVAC_HOME"]).resolve() / "config.toml"
-    assert _folder_line(out) == f"  Folder    : {stubs.resolve()} (from stubs_dir in {config})"
-    assert f"  Local     : {stubs.resolve() / 'exampletool'}" in out.split("\n")
+    assert _local_line(out) == f"  Local     : {stubs.resolve() / 'exampletool'} (from stubs_dir in {config})"
     assert (stubs / "exampletool" / ".git" / "kovac-stub").is_file()
     assert not (here / "exampletool").exists()
     listed = io.StringIO()
@@ -276,7 +276,7 @@ def test_new_workspace_flag_wins_over_stubs_dir(env, tmp_path, monkeypatch):
     env, _ = _folder_env(env, tmp_path, monkeypatch, {"stubs_dir": stubs})
     code, out, err, _ = run(FLAGS + ["--workspace", str(chosen)], env, answers=[True])
     assert code == 0, err
-    assert _folder_line(out) == f"  Folder    : {chosen.resolve()} (from --workspace)"
+    assert _local_line(out) == f"  Local     : {chosen.resolve() / 'exampletool'} (from --workspace)"
     assert (chosen / "exampletool").is_dir() and not (stubs / "exampletool").exists()
 
 
@@ -285,7 +285,7 @@ def test_new_names_the_workspace_variable(env, tmp_path, monkeypatch):
     code, out, err, _ = run(FLAGS, env, answers=[True])
     assert code == 0, err
     workspace = Path(env["KOVAC_WORKSPACE"]).resolve()
-    assert _folder_line(out) == f"  Folder    : {workspace} (from the KOVAC_WORKSPACE variable)"
+    assert _local_line(out) == f"  Local     : {workspace / 'exampletool'} (from the KOVAC_WORKSPACE variable)"
     assert stub_dir(env).is_dir()
 
 
@@ -295,7 +295,7 @@ def test_new_names_the_workspace_setting(env, tmp_path, monkeypatch):
     code, out, err, _ = run(FLAGS, env, answers=[True])
     assert code == 0, err
     config = Path(env["KOVAC_HOME"]).resolve() / "config.toml"
-    assert _folder_line(out) == f"  Folder    : {workspace.resolve()} (from workspace in {config})"
+    assert _local_line(out) == f"  Local     : {workspace.resolve() / 'exampletool'} (from workspace in {config})"
     assert (workspace / "exampletool").is_dir()
 
 
@@ -303,8 +303,7 @@ def test_new_with_no_folder_set_says_it_uses_the_current_folder(env, tmp_path, m
     env, here = _folder_env(env, tmp_path, monkeypatch)
     code, out, err, _ = run(FLAGS, env, answers=[True])
     assert code == 0, err
-    config = Path(env["KOVAC_HOME"]).resolve() / "config.toml"
-    assert _folder_line(out) == f"  Folder    : {here.resolve()} (the current folder: no stubs_dir in {config})"
+    assert _local_line(out) == f"  Local     : {here.resolve() / 'exampletool'} (the current folder: no stubs_dir or workspace is set)"
     assert (here / "exampletool").is_dir()
 
 
@@ -484,6 +483,89 @@ def test_pypi_unknown_exit_7(env):
     code, _, err, _ = run(FLAGS, env, http, answers=[True])
     assert code == 7
     assert err.startswith('kovac: error: Could not check PyPI for "exampletool": timed out.')
+
+
+def _pypi_down():
+    return FakeHttp().add("GET", PYPI.format("exampletool"), TransportError("timed out"))
+
+
+def _journal(env) -> dict:
+    path = Path(env["KOVAC_HOME"]) / "runs" / "exampletool.new.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_pypi_unknown_hint_says_how_to_resume_with_force(env):
+    code, _, err, _ = run(FLAGS, env, _pypi_down(), answers=[True])
+    assert code == 7
+    assert err.split("\n")[1] == "  hint: Check your connection, or re-run with: kovac new exampletool --resume --force"
+
+
+def test_pypi_unknown_in_a_dry_run_keeps_the_plain_hint(env):
+    code, _, err, _ = run(FLAGS + ["-n"], env, _pypi_down(), answers=[True])
+    assert code == 7
+    assert err.split("\n")[1] == "  hint: Check your connection, or re-run with --force to skip the check."
+    assert not (Path(env["KOVAC_HOME"]) / "runs" / "exampletool.new.json").exists()
+
+
+def test_resume_with_force_goes_past_an_unknown_pypi_answer(env):
+    assert run(FLAGS, env, _pypi_down(), answers=[True])[0] == 7
+    code, out, err, _ = run(["new", "exampletool", "--resume", "--force"], env, _pypi_down())
+    assert code == 0, err
+    assert 'kovac: warning: Continuing although PyPI reports "exampletool" as unknown (--force).' in err
+    assert (stub_dir(env) / ".git").is_dir()
+    assert Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool") is not None
+
+
+def test_resume_with_force_is_kept_for_the_next_resume(env):
+    assert run(FLAGS, env, _pypi_down(), answers=[True])[0] == 7
+    assert _journal(env)["inputs"]["force"] is False
+    blocker = stub_dir(env) / "made-up-file.txt"
+    blocker.parent.mkdir(parents=True)
+    blocker.write_text("in the way\n", encoding="utf-8")
+    code, _, err, _ = run(["new", "exampletool", "--resume", "--force"], env, _pypi_down())
+    assert code == 13, err
+    assert _journal(env)["inputs"]["force"] is True
+    blocker.unlink()
+    code, _, err, _ = run(["new", "exampletool", "--resume"], env, _pypi_down())
+    assert code == 0, err
+
+
+UNKNOWN_NOT_RUN = "  ↷ PyPI check (not run: PyPI could not be reached; --force)"
+TAKEN_NOT_RUN = "  ↷ PyPI check (not run: PyPI shows the name as taken; --force)"
+
+
+def test_forced_unknown_pypi_answer_is_shown_as_not_run(env):
+    code, out, err, _ = run(FLAGS + ["--force"], env, _pypi_down(), answers=[True])
+    assert code == 0, err
+    assert UNKNOWN_NOT_RUN in out.split("\n")
+    assert "✔ PyPI check" not in out
+    assert 'kovac: warning: Continuing although PyPI reports "exampletool" as unknown (--force).' in err
+    [guide] = guides(env)
+    text = guide.read_text(encoding="utf-8")
+    assert "- PyPI check — not run: PyPI could not be reached; --force\n" in text
+    assert "| PyPI check |" not in text
+
+
+def test_forced_taken_pypi_answer_is_shown_as_not_run(env):
+    code, out, err, _ = run(FLAGS + ["--force"], env, _taken(), answers=[True])
+    assert code == 0, err
+    assert TAKEN_NOT_RUN in out.split("\n")
+    assert "✔ PyPI check" not in out
+
+
+def test_forced_unknown_pypi_answer_in_a_dry_run_is_shown_as_not_run(env):
+    code, out, err, _ = run(FLAGS + ["--force", "-n"], env, _pypi_down(), answers=[True])
+    assert code == 0, err
+    assert UNKNOWN_NOT_RUN in out.split("\n")
+    assert "✔ PyPI check" not in out
+
+
+def test_resumed_forced_pypi_check_is_shown_as_not_run(env):
+    assert run(FLAGS, env, _pypi_down(), answers=[True])[0] == 7
+    code, out, err, _ = run(["new", "exampletool", "--resume", "--force"], env, _pypi_down())
+    assert code == 0, err
+    assert UNKNOWN_NOT_RUN in out.split("\n")
+    assert "✔ PyPI check" not in out
 
 
 def test_github_repo_exists_exit_5(env):
