@@ -116,6 +116,8 @@ PYPI_FORCED_REASONS = {
     "unknown": "not run: PyPI could not be reached; --force",
     "taken": "not run: PyPI shows the name as taken; --force",
 }
+#: Stops that a resumed run only gets past with --force: PyPI could not be reached.
+FORCE_TO_RESUME = frozenset({"pypi_unknown"})
 #: The PyPI hint in a dry run, which leaves no run to resume.
 PYPI_UNKNOWN_DRY_RUN_HINT = "Check your connection, or re-run with --force to skip the check."
 W7_TEXT = (
@@ -920,7 +922,9 @@ class NewRun:
                  "force": self.opts.force, "target": str(self.target)},
                 self.ctx.now(),
             )
-        self.flow = Workflow(COMMAND, self.spec.slug, self.steps(), self.ctx, journal)
+        self.flow = Workflow(
+            COMMAND, self.spec.slug, self.steps(), self.ctx, journal, force_to_resume=FORCE_TO_RESUME,
+        )
         try:
             self.flow.run()
         except KovacError as exc:

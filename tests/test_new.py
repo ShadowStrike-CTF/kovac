@@ -530,6 +530,33 @@ def test_resume_with_force_is_kept_for_the_next_resume(env):
     assert code == 0, err
 
 
+def _resume_line(err: str) -> str:
+    [line] = [text for text in err.split("\n") if text.startswith("Resume with:  ")]
+    return line
+
+
+def test_pypi_unknown_resume_line_adds_force(env):
+    code, _, err, _ = run(FLAGS, env, _pypi_down(), answers=[True])
+    assert code == 7
+    assert _resume_line(err) == "Resume with:  kovac new exampletool --resume --force"
+
+
+def test_pypi_unknown_guide_resume_step_adds_force(env):
+    assert run(FLAGS, env, _pypi_down(), answers=[True])[0] == 7
+    text = guides(env)[0].read_text(encoding="utf-8")
+    step = text.split("### 1. Fix the error, then resume", 1)[1].split("\n### ", 1)[0]
+    assert "kovac new exampletool --resume --force" in step
+
+
+def test_resume_line_after_pypi_unknown_gets_past_the_stop(env):
+    code, _, err, _ = run(FLAGS, env, _pypi_down(), answers=[True])
+    assert code == 7
+    argv = _resume_line(err).removeprefix("Resume with:  ").split()[1:]
+    code, _, err, _ = run(argv, env, _pypi_down())
+    assert code == 0, err
+    assert Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool") is not None
+
+
 UNKNOWN_NOT_RUN = "  ↷ PyPI check (not run: PyPI could not be reached; --force)"
 TAKEN_NOT_RUN = "  ↷ PyPI check (not run: PyPI shows the name as taken; --force)"
 

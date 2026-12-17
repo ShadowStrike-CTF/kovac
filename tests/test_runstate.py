@@ -163,6 +163,15 @@ def test_rj_progress_table_and_resume_command(tmp_path):
     ]
 
 
+def test_rj_resume_command_adds_force_after_a_listed_stop(tmp_path):
+    flow = _flow(tmp_path, _steps([], fail_at="two"))
+    flow.force_to_resume = frozenset({"git_failed"})
+    with pytest.raises(KovacError):
+        flow.run()
+    assert flow.resume_command() == "kovac new exampletool --resume --force"
+    assert flow.progress_lines()[-1] == "Resume with:  kovac new exampletool --resume --force"
+
+
 def test_rj_resume_skips_recorded_steps(tmp_path):
     log = []
     first = _flow(tmp_path, _steps(log, fail_at="two"))
