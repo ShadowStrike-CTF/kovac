@@ -163,9 +163,11 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     record.add_argument("--no-input", action="store_true", help="Never ask; a missing value stops the run.")
     record.add_argument("-n", "--dry-run", action="store_true", help="Show the registry change; write nothing.")
 
-    stock = commands.add_parser(
-        "inventory", help="Take stock of the stub folders and your development repos (read only)."
+    inventory_help = (
+        "Take stock of the stub folders and your development repos. Nothing in them is changed; "
+        "the list is also written to the handover folder."
     )
+    stock = commands.add_parser("inventory", help=inventory_help, description=inventory_help)
     _add_global_options(stock, top_level=False)
     stock.add_argument("--stubs-dir", help="Folder holding one folder per stub (default: config stubs_dir, then the workspace).")
     stock.add_argument("--scan-root", action="append", metavar="PATH",

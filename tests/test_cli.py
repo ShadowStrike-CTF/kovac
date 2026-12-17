@@ -49,6 +49,21 @@ def test_help_lists_only_the_built_commands(kovac_env):
     assert commands == ["version", "list", "check", "new", "update", "record-text", "inventory", "adopt"]
 
 
+INVENTORY_HELP = (
+    "Take stock of the stub folders and your development repos. Nothing in them is changed; "
+    "the list is also written to the handover folder."
+)
+
+
+@pytest.mark.parametrize("argv", [["--help"], ["inventory", "--help"]])
+def test_inventory_help_says_it_writes_a_list(kovac_env, argv):
+    code, out, _ = run(argv, kovac_env)
+    assert code == 0
+    text = " ".join(out.split())
+    assert INVENTORY_HELP in text
+    assert "(read only)" not in text
+
+
 def test_no_command_prints_help_and_exits_2(kovac_env):
     code, out, err = run([], kovac_env)
     assert code == 2 and out == ""
