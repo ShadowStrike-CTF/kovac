@@ -216,6 +216,11 @@ MESSAGES: dict[str, MessageSpec] = {
         "\"{slug}\" is not in kovac's registry.",
         'A stub made before kovac must be adopted first: run "kovac adopt {slug}".',
     ),
+    "list_not_registered": MessageSpec(
+        ExitCode.STUB_NOT_FOUND,
+        "\"{slug}\" is not in kovac's registry.",
+        "Run kovac list to see the stubs recorded on this machine.",
+    ),
     "record_not_registered": MessageSpec(
         ExitCode.STUB_NOT_FOUND,
         "\"{slug}\" is not in kovac's registry.",

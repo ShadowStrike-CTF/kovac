@@ -220,7 +220,7 @@ def _cmd_list(args, term: Terminal, env, http, parser: argparse.ArgumentParser) 
     registry = Registry.at_home(config.home)
     records = registry.all()
     if args.slug is not None and all(r.slug != args.slug for r in records):
-        raise error("not_registered", slug=args.slug)
+        raise error("list_not_registered", slug=args.slug)
     if not records:
         if args.json:
             term.line("[]")

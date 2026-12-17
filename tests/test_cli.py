@@ -210,6 +210,16 @@ def test_list_one_stub_not_in_the_registry_exit_12(kovac_env, seeded):
     assert err.startswith('kovac: error: "nostub" is not in kovac\'s registry.')
 
 
+def test_list_one_stub_not_in_the_registry_has_a_plain_hint(kovac_env):
+    _seed(kovac_env, _record("alpha-stub"))
+    code, out, err = run(["list", "nostub"], kovac_env)
+    assert (code, out) == (12, "")
+    assert err == (
+        'kovac: error: "nostub" is not in kovac\'s registry.\n'
+        "  hint: Run kovac list to see the stubs recorded on this machine.\n"
+    )
+
+
 def test_list_one_stub_as_json_is_that_entry_only(kovac_env):
     _seed(kovac_env, _record("alpha-stub", pending=["push"]), _record("zeta-stub"))
     code, out, _ = run(["list", "alpha-stub", "--json"], kovac_env)
