@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from conftest import needs_sydney_zone, remove_tree
 from fakes import MADE_UP_MARKER, FakeHttp
-from test_new import CLOCK, run, stub_dir
+from test_new import CLOCK, FLAGS, _pypi_down, run, stub_dir
 
 from kovac.cli.main import build_parser
 from kovac.core import handover
@@ -149,6 +149,16 @@ def test_stub_not_found_exit_12(env):
     code, _, err, _ = update(["-x", "walled", "-y", "-p", str(Path(env["KOVAC_WORKSPACE"]) / "nowhere")], env)
     assert code == 12
     assert err.startswith('kovac: error: No stub "exampletool" found locally or at github.com/ShadowStrike-CTF/exampletool.')
+
+
+def test_update_carries_unchecked_pypi_name(env):
+    code, _, err, _ = run(FLAGS + ["--force"], env, _pypi_down(), answers=[True])
+    assert code == 0, err
+    code, out, err, _ = update(["-x", "walled", "-y"], env)
+    assert code == 0, err
+    assert registry(env).get("exampletool").pending == [
+        "pypi_name_check", "github_repo", "pypi_environment", "push", "trusted_publisher", "tag",
+    ]
 
 
 # --- BR-12: the one text move, and the display name ---------------------------------

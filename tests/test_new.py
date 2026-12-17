@@ -595,6 +595,77 @@ def test_resumed_forced_pypi_check_is_shown_as_not_run(env):
     assert "✔ PyPI check" not in out
 
 
+# --- the pending list after a forced PyPI check --------------------------------------
+
+PREPARED_KEYS = ["github_repo", "pypi_environment", "push", "trusted_publisher", "tag"]
+PREPARED_WORDS = (
+    "create the GitHub repository, create the pypi environment, push to GitHub, "
+    "add the trusted publisher on PyPI, push the tag"
+)
+
+
+def _pending(env) -> list[str]:
+    return Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool").pending
+
+
+def _assert_listed_first(env, key: str, words: str) -> None:
+    code, out, err, _ = run(["list", "exampletool"], env)
+    assert (code, err) == (0, "")
+    assert out.split("\n")[:3] == [
+        "Example Tool (exampletool): 6 steps still to do.",
+        f"  1. {words}",
+        "  2. create the GitHub repository",
+    ]
+    code, out, err, _ = run(["list", "--json"], env)
+    assert (code, err) == (0, "")
+    assert json.loads(out)[0]["pending"][0] == key
+
+
+def test_pending_lists_unchecked_pypi_name(env):
+    code, out, err, _ = run(FLAGS + ["--force"], env, _pypi_down(), answers=[True])
+    assert code == 0, err
+    assert f"kovac — scaffold PREPARED: Example Tool (pending: check the name on PyPI, {PREPARED_WORDS})" in out.split("\n")
+    assert _pending(env) == ["pypi_name_check", *PREPARED_KEYS]
+    _assert_listed_first(env, "pypi_name_check", "check the name on PyPI")
+
+
+def test_pending_lists_taken_pypi_name(env):
+    code, out, err, _ = run(FLAGS + ["--force"], env, _taken(), answers=[True])
+    assert code == 0, err
+    assert (
+        "kovac — scaffold PREPARED: Example Tool (pending: choose a name PyPI does not show as taken, "
+        f"{PREPARED_WORDS})"
+    ) in out.split("\n")
+    assert _pending(env) == ["pypi_name_choice", *PREPARED_KEYS]
+    _assert_listed_first(env, "pypi_name_choice", "choose a name PyPI does not show as taken")
+
+
+def test_pending_puts_unchecked_pypi_name_before_the_sdist_check(env):
+    code, _, err, _ = run(FLAGS + ["--force"], env, _pypi_down(), answers=[True], sdist_builder=no_builder)
+    assert code == 0, err
+    assert _pending(env)[:2] == ["pypi_name_check", "sdist_check"]
+
+
+def test_resumed_run_keeps_unchecked_pypi_name_pending(env):
+    assert run(FLAGS, env, _pypi_down(), answers=[True])[0] == 7
+    blocker = stub_dir(env) / "made-up-file.txt"
+    blocker.parent.mkdir(parents=True)
+    blocker.write_text("in the way\n", encoding="utf-8")
+    assert run(["new", "exampletool", "--resume", "--force"], env, _pypi_down())[0] == 13
+    blocker.unlink()
+    # The PyPI step is already recorded: this run reads its data from the journal.
+    code, out, err, _ = run(["new", "exampletool", "--resume"], env, _pypi_down())
+    assert code == 0, err
+    assert "(pending: check the name on PyPI, " in out
+    assert _pending(env)[0] == "pypi_name_check"
+
+
+def test_unforced_run_has_no_pypi_name_step(env):
+    code, _, err, _ = run(FLAGS, env, answers=[True])
+    assert code == 0, err
+    assert _pending(env) == PREPARED_KEYS
+
+
 def test_github_repo_exists_exit_5(env):
     env["GITHUB_TOKEN"] = TOKEN
     http = pypi_free()
