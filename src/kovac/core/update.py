@@ -62,6 +62,8 @@ class UpdateOptions:
     path: Path | None = None
     org: str | None = None
     workspace: Path = Path(".")
+    folder_source: str = ""
+    """Which setting chose ``workspace``, in words for the summary."""
     handover_dir: Path = Path(".")
     yes: bool = False
     no_input: bool = False
@@ -128,6 +130,8 @@ class UpdateRun:
         self.flow: Workflow | None = None
         self.full = opts.full
         self.tag_pushed_at: LocalTime | None = None
+        #: Where the stub's folder came from, in words, when the stubs folder chose it.
+        self.stub_source = ""
 
     # --- refusals, before anything is read from or written to the stub -----------------
 
@@ -167,6 +171,7 @@ class UpdateRun:
         if record.local_path and (Path(record.local_path) / ".git").exists():
             return Path(record.local_path)
         dest = opts.workspace / repo
+        self.stub_source = opts.folder_source
         if (dest / ".git").exists():
             return dest
         url = self.deps.clone_url(org, repo) if self.deps.clone_url else f"https://github.com/{org}/{repo}.git"
@@ -463,6 +468,7 @@ class UpdateRun:
             "path": str(self.stub), "old": asdict(self.old), "new": asdict(self.new), "new_mode": self.new_mode,
             "changed": self.changed, "parent": self.parent, "sync": self.sync_result, "full": self.full,
             "no_tag": self.opts.no_tag, "changes": [_change_to_dict(c) for c in self.changes],
+            "folder_source": self.stub_source,
         }
 
     def _load(self, inputs: dict[str, Any]) -> None:
@@ -477,6 +483,7 @@ class UpdateRun:
             self.full = bool(inputs["full"])
             self.opts.no_tag = bool(inputs["no_tag"])
             self.changes = [_change_from_dict(c) for c in inputs["changes"]]
+            self.stub_source = str(inputs.get("folder_source") or "")
         except (KeyError, TypeError, ValueError) as exc:
             raise error("journal_corrupt", path="the run journal", reason=f"its inputs cannot be read ({exc})") from exc
         handover.check_outside(self.opts.handover_dir, self.stub)
@@ -673,7 +680,8 @@ class UpdateRun:
         else:
             tag = "no tag (--no-tag)" if self.opts.no_tag else f"tag {self.tag} made locally"
             first = f"kovac — {slug} updated locally: {changed}; commit {commit}, {tag}; nothing pushed"
-        return [first, f"  Version:  {self.old.version} → {self.new.version}", f"  Local:    {self.stub}",
+        source = f" ({self.stub_source})" if self.stub_source else ""
+        return [first, f"  Version:  {self.old.version} → {self.new.version}", f"  Local:    {self.stub}{source}",
                 f"  Registry: {self.ctx.registry.path} updated"]
 
     def _finish(self, status: RunStatus, code: int, failure: KovacError | None) -> UpdateOutcome:

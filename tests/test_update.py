@@ -7,6 +7,7 @@ from __future__ import annotations
 import dataclasses
 import datetime
 import hashlib
+import io
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from conftest import needs_sydney_zone, remove_tree
 from fakes import MADE_UP_MARKER, FakeHttp
 from test_new import CLOCK, run, stub_dir
 
+from kovac.cli.main import build_parser
 from kovac.core import handover
 from kovac.core.git import GitRunner
 from kovac.core.registry import Registry
@@ -402,6 +404,62 @@ def test_clone_when_there_is_no_local_copy(env, tmp_path):
     assert code == 0, err
     assert (stub / ".git").exists()
     assert registry(env).get("exampletool").local_path == str(stub)
+
+
+def _moved_away(env, tmp_path):
+    """A stub whose registry path and default folder no longer hold it: update must clone."""
+    stub = make_stub(env)
+    bare = with_origin(env, tmp_path, stub)
+    reg = registry(env)
+    record = reg.get("exampletool")
+    record.local_path = str(tmp_path / "moved-away")
+    reg.upsert(record)
+    remove_tree(stub)
+    return stub, bare
+
+
+def _local_line(out: str) -> str:
+    return next(line for line in out.split("\n") if line.startswith("  Local:    "))
+
+
+def test_clone_goes_to_the_stubs_dir_new_and_inventory_use(env, tmp_path):
+    stub, bare = _moved_away(env, tmp_path)
+    stubs = tmp_path / "made_up_stubs"
+    config = Path(env["KOVAC_HOME"]) / "config.toml"
+    config.write_text(f"stubs_dir = '{stubs.as_posix()}'\n", encoding="utf-8")
+    code, out, err, _ = update(["-x", "walled", "-y"], env, clone_url=lambda org, repo: str(bare))
+    assert code == 0, err
+    cloned = stubs.resolve() / "exampletool"
+    assert (cloned / ".git").exists() and not stub.exists()
+    assert registry(env).get("exampletool").local_path == str(cloned)
+    assert _local_line(out) == f"  Local:    {cloned} (from stubs_dir in {config.resolve()})"
+
+
+def test_clone_goes_to_the_workspace_flag_and_the_summary_says_so(env, tmp_path):
+    stub, bare = _moved_away(env, tmp_path)
+    chosen = tmp_path / "chosen"
+    code, out, err, _ = update(["-x", "walled", "-y", "-w", str(chosen)], env, clone_url=lambda org, repo: str(bare))
+    assert code == 0, err
+    assert (chosen / "exampletool" / ".git").exists() and not stub.exists()
+    assert _local_line(out) == f"  Local:    {chosen.resolve() / 'exampletool'} (from --workspace)"
+
+
+def test_a_stub_found_at_its_recorded_path_shows_no_source(env):
+    stub = make_stub(env)
+    code, out, err, _ = update(["-x", "walled", "-y"], env)
+    assert code == 0, err
+    assert _local_line(out) == f"  Local:    {stub}"
+
+
+def test_update_workspace_help_names_the_folder_order():
+    out = io.StringIO()
+    with pytest.raises(SystemExit):
+        build_parser(out=out).parse_args(["update", "--help"])
+    text = " ".join(out.getvalue().split())
+    assert (
+        "Where to clone if there is no local copy (default: stubs_dir in your config, then KOVAC_WORKSPACE, "
+        "then workspace in your config, then the current folder)."
+    ) in text
 
 
 # --- UP-04: --full, the push and the typed tag --------------------------------------

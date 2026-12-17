@@ -141,7 +141,8 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     versions.add_argument("--set-version", metavar="X.Y.Z", help="The new version, 0.0.N above the current one.")
     update.add_argument("-p", "--path", help="Local clone to use.")
     update.add_argument("--org", help="GitHub owner used when cloning.")
-    update.add_argument("-w", "--workspace", help="Where to clone if there is no local copy.")
+    update.add_argument("-w", "--workspace", help="Where to clone if there is no local copy (default: stubs_dir in your config, "
+                        "then KOVAC_WORKSPACE, then workspace in your config, then the current folder).")
     update.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmations (never to the tag push).")
     update.add_argument("--no-input", action="store_true", help="Never ask; with no change flag the run stops.")
     update.add_argument("--no-tag", action="store_true", help="Commit the change but make no tag.")
@@ -449,7 +450,10 @@ def _cmd_update(args, term: Terminal, env, http: HttpClient, extras: dict) -> in
         slug=args.slug, display=args.display, text=args.text, bump=args.bump_version,
         set_version=args.set_version,
         path=config.get_path("workspace", args.path) if args.path else None,
-        org=args.org, workspace=config.get_path("workspace", args.workspace),
+        org=args.org,
+        # The same folder new and inventory use.
+        workspace=config.stubs_folder(args.workspace),
+        folder_source=config.stubs_folder_source(args.workspace, "--workspace"),
         handover_dir=config.get_path("handover_dir"),
         yes=args.yes, no_input=args.no_input, no_tag=args.no_tag, resume=args.resume,
         dry_run=args.dry_run, full=full,
