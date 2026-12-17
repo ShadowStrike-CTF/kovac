@@ -157,9 +157,37 @@ def test_list_one_stub_shows_its_steps_in_words(kovac_env):
         "  1. create the GitHub repository",
         "  2. push to GitHub",
         "  3. push the tag",
-        f"The handover guide in {folder} says how to do each one.",
+        f"The handover guide alpha-stub.new.20261201-090000.md in {folder} says how to do each one.",
         "",
     ]
+
+
+def test_list_one_stub_names_its_newest_guide(kovac_env):
+    _seed(kovac_env, _record("alpha-stub", pending=["push"]), _record("zeta-stub"))
+    for name in (
+        "alpha-stub.new.20261201-090000.md",
+        "alpha-stub.new.20261202-080000.md",
+        "alpha-stub.update.20261203-100000.md",
+        "alpha-stub.update.20261203-100000-2.md",
+        "alpha-stub.update.20261203-100000-10.md",
+        "alpha-stub.update-report.20261205-120000.md",
+        "zeta-stub.update.20261209-120000.md",
+    ):
+        folder = _guide(kovac_env, name)
+    out = run(["list", "alpha-stub"], kovac_env)[1]
+    assert out.split("\n")[-2] == (
+        f"The handover guide alpha-stub.update.20261203-100000-10.md in {folder} says how to do each one."
+    )
+
+
+def test_list_one_stub_names_an_update_guide_newer_than_its_new_guide(kovac_env):
+    _seed(kovac_env, _record("alpha-stub", pending=["push"]))
+    _guide(kovac_env, "alpha-stub.update.20261201-090000.md")
+    folder = _guide(kovac_env, "alpha-stub.new.20261130-090000.md")
+    out = run(["list", "alpha-stub"], kovac_env)[1]
+    assert out.split("\n")[-2] == (
+        f"The handover guide alpha-stub.update.20261201-090000.md in {folder} says how to do each one."
+    )
 
 
 def test_list_one_stub_with_one_step_and_no_guide(kovac_env):

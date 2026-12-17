@@ -243,7 +243,7 @@ def _cmd_list(args, term: Terminal, env, http, parser: argparse.ArgumentParser) 
         return ExitCode.OK
     if args.slug is not None:
         handover_dir = config.get_path("handover_dir")
-        for text in pending_lines(shown[0], handover_dir if _has_guide(handover_dir, args.slug) else None):
+        for text in pending_lines(shown[0], _newest_guide(handover_dir, args.slug)):
             term.line(text)
         return ExitCode.OK
     for row in fit(list_rows(shown), LIST_COLUMNS, LIST_LABELS, term.width):
@@ -254,12 +254,20 @@ def _cmd_list(args, term: Terminal, env, http, parser: argparse.ArgumentParser) 
     return ExitCode.OK
 
 
-def _has_guide(folder, slug: str) -> bool:
-    """Whether the handover folder holds a guide from a ``new`` or ``update`` run of this stub."""
+def _newest_guide(folder, slug: str):
+    """The newest guide from a ``new`` or ``update`` run of this stub in the handover
+    folder, by the time in its name (``{slug}.{command}.YYYYMMDD-HHMMSS[-N].md``), or None."""
+    found = []
     try:
-        return any(path.is_file() for command in ("new", "update") for path in folder.glob(f"{slug}.{command}.*.md"))
+        for command in ("new", "update"):
+            for path in folder.glob(f"{slug}.{command}.*.md"):
+                if path.is_file():
+                    stamp = path.name[len(f"{slug}.{command}."):-len(".md")]
+                    number = stamp[16:]
+                    found.append(((stamp[:15], int(number) if number.isdigit() else 1), path))
     except OSError:
-        return False
+        return None
+    return max(found, key=lambda item: item[0])[1] if found else None
 
 
 def _check_exit_code(pypi_state: PyPIState, github: GitHubStatus) -> int:
