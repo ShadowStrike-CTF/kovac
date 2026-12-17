@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -37,3 +38,13 @@ def test_rs02_a_plain_run_writes_no_results_file():
     assert completed.returncode == 0, completed.stdout + completed.stderr
     assert "results written" not in completed.stdout
     assert _snapshot() == before
+
+
+def test_rs03_earlier_results_files_are_named_by_their_run_date():
+    earlier = sorted(TESTS.glob("results_*.txt"))
+    assert earlier
+    for path in earlier:
+        match = re.fullmatch(r"results_(\d{4}-\d{2}-\d{2})\.txt", path.name)
+        assert match, path.name
+        fifth = path.read_text(encoding="utf-8").split("\n")[4]
+        assert fifth.startswith(f"run at (UTC): {match.group(1)}T"), (path.name, fifth)
