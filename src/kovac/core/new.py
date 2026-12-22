@@ -789,6 +789,11 @@ class NewRun:
             return steps
         data = flow.data if flow else {}
         shared = partial(handover.steps_for, shell=shell, slug=spec.slug, version=self.version, stub=self.target)
+        tag_left = marks.get("tag") not in (Mark.DONE, Mark.SKIPPED)
+        # A run forced past PyPI has the name first in its pending list, so the guide starts with it too.
+        name_first = tag_left and (data.get("pypi") or {}).get("forced") in PYPI_PENDING_KEYS
+        if name_first:
+            steps += shared(["pypi_name_check"])
         if not (data.get("sdist") or {}).get("ran", True):
             steps += shared(["sdist_check"])
         github_url = f"https://github.com/{spec.org}/{spec.repo}"
@@ -809,8 +814,9 @@ class NewRun:
                 "`main -> main` and `branch 'main' set up to track 'origin/main'`",
                 f"{github_url} shows the six stub files at commit {commit}.",
             ))
-        if marks.get("tag") not in (Mark.DONE, Mark.SKIPPED):
-            steps += shared(["pypi_name_check"])
+        if tag_left:
+            if not name_first:
+                steps += shared(["pypi_name_check"])
             steps.append(LeftStep(
                 "Add the pending publisher on PyPI",
                 "The tag only publishes if PyPI trusts this repository's workflow.",
@@ -827,7 +833,7 @@ class NewRun:
                 "an environment named pypi",
                 "The environment exists.",
             ))
-        if marks.get("tag") not in (Mark.DONE, Mark.SKIPPED):
+        if tag_left:
             steps.append(LeftStep(
                 f"Tag {self.tag} to publish",
                 f"Pushing the tag starts the publish workflow for {spec.slug} {self.version}.",

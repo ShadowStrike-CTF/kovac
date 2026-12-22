@@ -646,6 +646,41 @@ def test_pending_puts_unchecked_pypi_name_before_the_sdist_check(env):
     assert _pending(env)[:2] == ["pypi_name_check", "sdist_check"]
 
 
+def _guide_titles(env) -> list[str]:
+    text = guides(env)[-1].read_text(encoding="utf-8")
+    return [line.split(". ", 1)[1] for line in text.split("\n") if line.startswith("### ")]
+
+
+REMOTE_TITLES = [
+    "Create the GitHub repository", "Push the initial commit", "Add the pending publisher on PyPI",
+    'Create the "pypi" environment', "Tag v0.0.1 to publish", "Check the release from outside the repository",
+]
+
+
+@pytest.mark.parametrize("answer", ["unknown", "taken"])
+def test_guide_puts_the_name_step_first_after_a_forced_run(env, answer):
+    http = _pypi_down() if answer == "unknown" else _taken()
+    code, _, err, _ = run(FLAGS + ["--force"], env, http, answers=[True])
+    assert code == 0, err
+    assert _guide_titles(env) == ["Check the name on PyPI", *REMOTE_TITLES]
+
+
+@pytest.mark.parametrize("answer", ["unknown", "taken"])
+def test_guide_puts_the_name_step_before_the_sdist_step_after_a_forced_run(env, answer):
+    http = _pypi_down() if answer == "unknown" else _taken()
+    code, _, err, _ = run(FLAGS + ["--force"], env, http, answers=[True], sdist_builder=no_builder)
+    assert code == 0, err
+    assert _guide_titles(env) == ["Check the name on PyPI", "Build and list the sdist", *REMOTE_TITLES]
+
+
+def test_guide_keeps_the_name_step_before_the_publisher_when_not_forced(env):
+    code, _, err, _ = run(FLAGS, env, answers=[True], sdist_builder=no_builder)
+    assert code == 0, err
+    assert _guide_titles(env) == [
+        "Build and list the sdist", *REMOTE_TITLES[:2], "Check the name on PyPI", *REMOTE_TITLES[2:],
+    ]
+
+
 def test_resumed_run_keeps_unchecked_pypi_name_pending(env):
     assert run(FLAGS, env, _pypi_down(), answers=[True])[0] == 7
     blocker = stub_dir(env) / "made-up-file.txt"
