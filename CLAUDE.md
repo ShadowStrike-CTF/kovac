@@ -19,10 +19,10 @@ unless `LICENSE` says otherwise. Never change `LICENSE` or copyright lines witho
 Every commit message ends with exactly:
 
 ```
-Co-Authored-By: Digger (Claude Opus 5.5) <noreply@anthropic.com>
+Co-Authored-By: Digger (Claude <model>) <noreply@anthropic.com>
 ```
 
-Use this exact form. A form without "Digger" is wrong. Never put internal project references, session identifiers or internal document names in commit messages, PR text, issues or any committed file.
+The trailer names the model that made the commit. Use the line given in the prompt. A form without "Digger" is wrong. Never put internal project references, session identifiers or internal document names in commit messages, PR text, issues or any committed file.
 
 ## Never do
 
