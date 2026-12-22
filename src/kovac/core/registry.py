@@ -9,7 +9,8 @@ Schema 3 adds optional keys to an entry (``adopted``, ``development``,
 ``dev_repos``) and a top-level ``inventory`` section of facts written by
 ``kovac inventory --record``. Every write keeps that section as it was unless
 the write replaces it. Schema 2 files are read as they are; no file needs
-migrating, because the new keys are optional.
+migrating, because the new keys are optional. ``confirmed_by_hand``, written by
+``kovac done``, is optional in the same way and keeps schema 3.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ INVENTORY = "inventory"
 
 RECORD_FIELDS = tuple(f.name for f in dataclasses.fields(StubRecord))
 #: Keys an entry may leave out (schema 3); written only when set.
-OPTIONAL_FIELDS = frozenset({"adopted", "development", "dev_repos"})
+OPTIONAL_FIELDS = frozenset({"adopted", "development", "dev_repos", "confirmed_by_hand"})
 REQUIRED_FIELDS = tuple(name for name in RECORD_FIELDS if name not in OPTIONAL_FIELDS)
 HISTORY_FIELDS = tuple(f.name for f in dataclasses.fields(HistoryEntry))
 NULLABLE = frozenset({"family", "released_text", "local_path", "template_version", "last_tag"})
@@ -72,6 +73,12 @@ def _record_from(raw: Any, path: Path, schema: int) -> StubRecord:
     dev_repos = raw.get("dev_repos")
     if dev_repos is not None and (not isinstance(dev_repos, list) or not all(isinstance(p, str) for p in dev_repos)):
         raise error("registry_corrupt", path=path, reason=f'dev_repos of "{slug}" is not a list of paths')
+    confirmed = raw.get("confirmed_by_hand")
+    if confirmed is not None and (not isinstance(confirmed, list) or not all(
+        isinstance(item, dict) and isinstance(item.get("step"), str) and isinstance(item.get("on"), str)
+        for item in confirmed
+    )):
+        raise error("registry_corrupt", path=path, reason=f'confirmed_by_hand of "{slug}" is not a list')
     pending = raw.get("pending") or []
     if not isinstance(pending, list):
         raise error("registry_corrupt", path=path, reason=f'pending of "{slug}" is not a list')

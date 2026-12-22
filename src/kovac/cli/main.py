@@ -34,6 +34,7 @@ from kovac.core import handover as handover_file
 from kovac.core import inventory as inv
 from kovac.core import validate
 from kovac.core.config import load_config
+from kovac.core.done import run_done
 from kovac.core.errors import ExitCode, KovacError, error
 from kovac.core.git import GitRunner
 from kovac.core.github import GitHubClient
@@ -46,7 +47,7 @@ from kovac.core.record_text import RecordOptions, run_record_text
 from kovac.core.registry import Registry, record_to_dict
 from kovac.core.rules import load_rules
 from kovac.core.update import UpdateDeps, UpdateOptions, UpdateRun
-from kovac.core.workflow import Context, utc_now
+from kovac.core.workflow import Context, iso_utc, utc_now
 
 USER_AGENT = f"kovac/{__version__}"
 
@@ -163,6 +164,14 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     record.add_argument("--no-input", action="store_true", help="Never ask; a missing value stops the run.")
     record.add_argument("-n", "--dry-run", action="store_true", help="Show the registry change; write nothing.")
 
+    done_help = "Record that you did a pending step yourself."
+    done = commands.add_parser("done", help=done_help, description=done_help)
+    _add_global_options(done, top_level=False)
+    done.add_argument("slug", metavar="SLUG")
+    done.add_argument("step", metavar="STEP")
+    # Accepted, as on the other commands, but it never answers this question, so the help leaves it out.
+    done.add_argument("-y", "--yes", action="store_true", help=argparse.SUPPRESS)
+
     inventory_help = (
         "Take stock of the stub folders and your development repos. Nothing in them is changed; "
         "the list is also written to the handover folder."
@@ -191,7 +200,7 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     parser.set_defaults(
         _commands={
             "version": version, "list": listing, "check": check, "new": new, "update": update,
-            "record-text": record, "inventory": stock, "adopt": take_in,
+            "record-text": record, "done": done, "inventory": stock, "adopt": take_in,
         }
     )
     return parser
@@ -489,6 +498,20 @@ def _cmd_record_text(args, term: Terminal, env, extras: dict) -> int:
     return _print_outcome(term, run_record_text(opts, ctx))
 
 
+def _cmd_done(args, term: Terminal, env, extras: dict) -> int:
+    config, _ = _writing_preflight(args, term, env)
+    prompter = extras.get("prompter")
+    at_terminal = prompter is not None
+    if prompter is None:
+        prompter = TerminalPrompter(term.out, extras.get("stdin"))
+        at_terminal = prompter.at_terminal()
+    clock = extras.get("clock") or utc_now
+    # --yes is not passed on: only the person's own answer counts.
+    term.line(run_done(args.slug, args.step, Registry.at_home(config.home), prompter,
+                       at_terminal=at_terminal, now=iso_utc(clock())))
+    return ExitCode.OK
+
+
 def _cmd_inventory(args, term: Terminal, env, extras: dict) -> int:
     config = load_config(env)
     for message in config.warnings:
@@ -657,6 +680,8 @@ def main(
             return _cmd_update(args, term, env, http, extras)
         if args.command == "record-text":
             return _cmd_record_text(args, term, env, extras)
+        if args.command == "done":
+            return _cmd_done(args, term, env, extras)
         if args.command == "inventory":
             return _cmd_inventory(args, term, env, extras)
         if args.command == "adopt":
