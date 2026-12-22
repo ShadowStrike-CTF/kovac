@@ -105,6 +105,13 @@ def _stub_state(reason: str) -> KovacError:
     return error("stub_state", reason=reason)
 
 
+def released_error(record: StubRecord) -> KovacError:
+    """The refusal for a released stub, shared with ``kovac done``."""
+    return _stub_state(
+        f"{record.display_name} is released. Its versions and text come from its own release, not from kovac."
+    )
+
+
 def _change_to_dict(change: LineChange) -> dict[str, Any]:
     return {"file": change.file, "line": change.line, "old_raw": change.old_raw.hex(), "old": change.old, "new": change.new}
 
@@ -153,9 +160,7 @@ class UpdateRun:
         if record is None:
             raise error("not_registered", slug=self.opts.slug)
         if record.public_text == PublicText.RELEASED:
-            raise _stub_state(
-                f"{record.display_name} is released. Its versions and text come from its own release, not from kovac."
-            )
+            raise released_error(record)
         self._s7(record.version)
         self.record = record
         return record
@@ -587,6 +592,8 @@ class UpdateRun:
         else:
             org, repo = self.record.github_org, self.record.repo
             no_origin = self.ctx.git.remote_url(self.stub) is None
+            left += handover.steps_for(self.pending(flow), shell=shell, slug=spec_slug, version=self.new.version,
+                                       stub=self.stub)
             if no_origin:
                 left.append(LeftStep(
                     "Create the GitHub repository",

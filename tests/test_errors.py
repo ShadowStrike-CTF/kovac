@@ -45,7 +45,7 @@ EXPECTED_KEYS = {
     "already_registered": 13, "journal_exists": 13, "no_journal": 13, "journal_corrupt": 13, "snapshot_exists": 13, "not_registered": 12, "record_not_registered": 12, "list_not_registered": 12, "adopt_no_folder": 12, "adopt_no_git": 12, "stubs_dir_unset": 2, "dirty_tree": 13,
     "diverged": 13, "tag_conflict": 13, "config_parse": 14, "trailer_unset": 14, "trailer_invalid": 14, "markers_missing": 14,
     "layout_unrecognised": 15, "layout_disagree": 15, "handover_in_repo": 13,
-    "aborted": 130, "internal": 1,
+    "aborted": 130, "done_no_terminal": 130, "internal": 1,
     # Messages the table leaves unwritten, worded for this build.
     "rules_invalid": 10, "template_drift": 10, "template_hash": 10,
     "template_unsafe_member": 10, "template_output": 10, "stub_state": 16,

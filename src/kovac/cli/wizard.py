@@ -17,6 +17,11 @@ class TerminalPrompter:
         self.out = out
         self.stdin = stdin if stdin is not None else sys.stdin
 
+    def at_terminal(self) -> bool:
+        """True when a person can type the answers: input is a terminal, not a pipe or a file."""
+        isatty = getattr(self.stdin, "isatty", None)
+        return bool(isatty and isatty())
+
     def ask(self, prompt: str) -> str:
         self.out.write(prompt)
         self.out.flush()

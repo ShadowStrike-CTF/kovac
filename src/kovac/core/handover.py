@@ -23,6 +23,8 @@ from kovac.core.errors import error
 from kovac.core.markers import MarkerList
 from kovac.core.models import RunStatus, StubRecord
 
+#: The pending keys about the name on PyPI. One guide step explains both.
+PYPI_NAME_KEYS = frozenset({"pypi_name_check", "pypi_name_choice"})
 SYDNEY = "Australia/Sydney"
 REDACTED = "[redacted]"
 WITHHELD = "[line withheld: it contains internal-only text]"
@@ -241,3 +243,33 @@ def quote(shell: str, text: str) -> str:
 def temp_dir_command(shell: str) -> str:
     return "cd $env:TEMP" if shell == "powershell" else 'cd "${TMPDIR:-/tmp}"'
 
+
+# --- steps that more than one guide explains -------------------------------------------
+
+def steps_for(keys: Iterable[str], *, shell: str, slug: str, version: str, stub: Path) -> list[LeftStep]:
+    """The guide steps for the sdist and PyPI-name keys among ``keys``, in the order of
+    ``keys``, with the name step once. Every other key is left to the guide's own steps."""
+    steps: list[LeftStep] = []
+    name_step = False
+    for key in keys:
+        if key == "sdist_check":
+            steps.append(LeftStep(
+                "Build and list the sdist",
+                "kovac could not build it here (the build module is not installed); check that no "
+                "TEMPLATE_GUIDE.md, CLAUDE.md or CLAUDE.local.md would be published.",
+                (temp_dir_command(shell), "python -m pip install build",
+                 f"python -m build --sdist --outdir {quote(shell, slug + '_sdist')} {quote(shell, str(stub))}",
+                 f"python -m tarfile -l {quote(shell, f'{slug}_sdist/{slug}-{version}.tar.gz')}"),
+                "a member list with no TEMPLATE_GUIDE.md, CLAUDE.md or CLAUDE.local.md",
+                "None of the three names is listed.",
+            ))
+        elif key in PYPI_NAME_KEYS and not name_step:
+            name_step = True
+            steps.append(LeftStep(
+                "Check the name on PyPI",
+                f"Open https://pypi.org/project/{slug}/. It must show 404 Not Found. Screenshot it. If it shows a project, stop.",
+                (f"# In a browser: https://pypi.org/project/{slug}/",),
+                "404 Not Found",
+                "The 404 screenshot is saved.",
+            ))
+    return steps

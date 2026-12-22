@@ -252,3 +252,26 @@ def test_rg05_bad_dev_repos_is_corrupt(registry):
     with pytest.raises(RegistryError) as info:
         registry.all()
     assert 'dev_repos of "demo-tool" is not a list of paths' in info.value.message
+
+
+def test_confirmed_by_hand_round_trips_and_is_left_out_when_unset(registry):
+    registry.upsert(_record("other-tool"))
+    confirmed = [{"step": "push", "on": "2026-12-03T01:07:03Z"}]
+    registry.upsert(_record(confirmed_by_hand=confirmed))
+    data = json.loads(registry.path.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 3
+    assert data["tools"][0]["confirmed_by_hand"] == confirmed
+    assert "confirmed_by_hand" not in data["tools"][1]
+    assert registry.get("demo-tool").confirmed_by_hand == confirmed
+    assert registry.get("other-tool").confirmed_by_hand is None
+
+
+@pytest.mark.parametrize("value", ["not a list", {"step": "push"}, ["push"], [{"step": "push"}], [{"step": 1, "on": "x"}]])
+def test_bad_confirmed_by_hand_is_corrupt(registry, value):
+    entry = reg.record_to_dict(_record())
+    entry["confirmed_by_hand"] = value
+    registry.path.parent.mkdir(parents=True)
+    registry.path.write_text(json.dumps({"schema_version": 3, "tools": [entry]}), encoding="utf-8")
+    with pytest.raises(RegistryError) as info:
+        registry.all()
+    assert 'confirmed_by_hand of "demo-tool" is not a list' in info.value.message
