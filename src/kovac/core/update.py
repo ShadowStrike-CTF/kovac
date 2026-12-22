@@ -587,6 +587,8 @@ class UpdateRun:
         else:
             org, repo = self.record.github_org, self.record.repo
             no_origin = self.ctx.git.remote_url(self.stub) is None
+            left += handover.steps_for(self.pending(flow), shell=shell, slug=spec_slug, version=self.new.version,
+                                       stub=self.stub)
             if no_origin:
                 left.append(LeftStep(
                     "Create the GitHub repository",

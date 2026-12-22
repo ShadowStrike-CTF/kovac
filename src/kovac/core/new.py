@@ -16,6 +16,7 @@ import tempfile
 import unicodedata
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -787,17 +788,9 @@ class NewRun:
                     ))
             return steps
         data = flow.data if flow else {}
+        shared = partial(handover.steps_for, shell=shell, slug=spec.slug, version=self.version, stub=self.target)
         if not (data.get("sdist") or {}).get("ran", True):
-            steps.append(LeftStep(
-                "Build and list the sdist",
-                "kovac could not build it here (the build module is not installed); check that no "
-                "TEMPLATE_GUIDE.md, CLAUDE.md or CLAUDE.local.md would be published.",
-                (handover.temp_dir_command(shell), "python -m pip install build",
-                 f"python -m build --sdist --outdir {q(spec.slug + '_sdist')} {path}",
-                 f"python -m tarfile -l {q(f'{spec.slug}_sdist/{spec.slug}-{self.version}.tar.gz')}"),
-                "a member list with no TEMPLATE_GUIDE.md, CLAUDE.md or CLAUDE.local.md",
-                "None of the three names is listed.",
-            ))
+            steps += shared(["sdist_check"])
         github_url = f"https://github.com/{spec.org}/{spec.repo}"
         if marks.get("create_repo") not in (Mark.DONE, Mark.SKIPPED):
             steps.append(LeftStep(
@@ -817,13 +810,7 @@ class NewRun:
                 f"{github_url} shows the six stub files at commit {commit}.",
             ))
         if marks.get("tag") not in (Mark.DONE, Mark.SKIPPED):
-            steps.append(LeftStep(
-                "Check the name on PyPI",
-                f"Open https://pypi.org/project/{spec.slug}/. It must show 404 Not Found. Screenshot it. If it shows a project, stop.",
-                (f"# In a browser: https://pypi.org/project/{spec.slug}/",),
-                "404 Not Found",
-                "The 404 screenshot is saved.",
-            ))
+            steps += shared(["pypi_name_check"])
             steps.append(LeftStep(
                 "Add the pending publisher on PyPI",
                 "The tag only publishes if PyPI trusts this repository's workflow.",

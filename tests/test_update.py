@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from conftest import needs_sydney_zone, remove_tree
 from fakes import MADE_UP_MARKER, FakeHttp
-from test_new import CLOCK, FLAGS, _pypi_down, run, stub_dir
+from test_new import CLOCK, FLAGS, _pypi_down, no_builder, run, stub_dir
 
 from kovac.cli.main import build_parser
 from kovac.core import handover
@@ -586,6 +586,68 @@ def test_never_pushed_stub_guide_starts_with_the_repository(env):
         "Check the release from outside the repository",
     ]
     assert "git remote add origin https://github.com/ShadowStrike-CTF/exampletool.git\ngit push -u origin main" in guide
+
+
+def _titles(guide: str) -> list[str]:
+    return [line.split(". ", 1)[1] for line in guide.split("\n") if line.startswith("### ")]
+
+
+def _update_guide(env) -> str:
+    assert update(["-x", "walled", "-y"], env)[0] == 0
+    return handover_files(env, "exampletool.update.*.md")[-1].read_text(encoding="utf-8")
+
+
+def _set_pending(env, *keys: str) -> None:
+    record = registry(env).get("exampletool")
+    record.pending = [*keys, *record.pending]
+    registry(env).upsert(record)
+
+
+def test_guide_explains_the_carried_sdist_and_name_steps_first(env):
+    stub = make_stub(env)
+    _set_pending(env, "pypi_name_check", "pypi_name_choice", "sdist_check")
+    guide = _update_guide(env)
+    titles = _titles(guide)
+    assert titles[:4] == [
+        "Check the name on PyPI", "Build and list the sdist", "Create the GitHub repository", "Push the commits",
+    ]
+    assert titles.count("Check the name on PyPI") == 1
+    assert "Open https://pypi.org/project/exampletool/. It must show 404 Not Found. Screenshot it. If it shows a project, stop." in guide
+    assert f"python -m build --sdist --outdir 'exampletool_sdist' '{stub}'\n" in guide
+    assert "\npython -m tarfile -l 'exampletool_sdist/exampletool-0.0.2.tar.gz'\n" in guide
+
+
+@pytest.mark.parametrize(("key", "title"), [
+    ("pypi_name_check", "Check the name on PyPI"),
+    ("pypi_name_choice", "Check the name on PyPI"),
+    ("sdist_check", "Build and list the sdist"),
+])
+def test_guide_explains_one_carried_step(env, key, title):
+    make_stub(env)
+    _set_pending(env, key)
+    titles = _titles(_update_guide(env))
+    assert titles[:2] == [title, "Create the GitHub repository"]
+    both = {"Check the name on PyPI", "Build and list the sdist"}
+    assert [t for t in titles if t in both] == [title]
+
+
+def test_carried_steps_use_the_words_new_uses(env):
+    code, _, err, _ = run(FLAGS + ["--force"], env, _pypi_down(), answers=[True], sdist_builder=no_builder)
+    assert code == 0, err
+    new_guide = handover_files(env, "exampletool.new.*.md")[-1].read_text(encoding="utf-8")
+    update_guide = _update_guide(env)
+
+    def step(text: str, title: str) -> str:
+        return text.split(f". {title}\n", 1)[1].split("\n### ", 1)[0].rstrip("\n")
+
+    assert step(update_guide, "Check the name on PyPI") == step(new_guide, "Check the name on PyPI")
+    assert step(update_guide, "Build and list the sdist") == step(new_guide, "Build and list the sdist").replace("0.0.1", "0.0.2")
+
+
+def test_guide_has_no_carried_step_when_none_is_pending(env):
+    make_stub(env)
+    titles = _titles(_update_guide(env))
+    assert "Check the name on PyPI" not in titles and "Build and list the sdist" not in titles
 
 
 def test_sync_is_shown_as_skipped_never_done_when_the_stub_has_no_remote(env):
