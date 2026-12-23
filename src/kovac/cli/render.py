@@ -146,14 +146,15 @@ def list_rows(records: list[StubRecord]) -> list[tuple[str, ...]]:
 
 
 def pending_lines(record: StubRecord, guide: Path | None) -> list[str]:
-    """One stub's steps still to do, numbered, in the words ``new`` uses. The last line
-    names the stub's newest handover guide, when there is one."""
+    """One stub's steps still to do, numbered, in the words ``new`` uses, each with the
+    short name ``kovac done`` takes. The last line names the stub's newest handover
+    guide, when there is one."""
     name = f"{record.display_name or record.slug} ({record.slug})"
     steps = record.pending or []
     if not steps:
         return [f"{name}: no steps still to do."]
     lines = [f"{name}: {len(steps)} {'step' if len(steps) == 1 else 'steps'} still to do."]
-    lines += [f"  {number}. {pending_word(key)}" for number, key in enumerate(steps, 1)]
+    lines += [f"  {number}. {pending_word(key)} ({key})" for number, key in enumerate(steps, 1)]
     if guide is not None:
         lines.append(f"The handover guide {guide.name} in {guide.parent} says how to do each one.")
     return lines

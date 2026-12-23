@@ -169,9 +169,9 @@ def test_list_one_stub_shows_its_steps_in_words(kovac_env):
     assert (code, err) == (0, "")
     assert out.split("\n") == [
         "Démo (alpha-stub): 3 steps still to do.",
-        "  1. create the GitHub repository",
-        "  2. push to GitHub",
-        "  3. push the tag",
+        "  1. create the GitHub repository (github_repo)",
+        "  2. push to GitHub (push)",
+        "  3. push the tag (tag)",
         f"The handover guide alpha-stub.new.20261201-090000.md in {folder} says how to do each one.",
         "",
     ]
@@ -207,7 +207,7 @@ def test_list_one_stub_names_an_update_guide_newer_than_its_new_guide(kovac_env)
 
 def test_list_one_stub_with_one_step_and_no_guide(kovac_env):
     _seed(kovac_env, _record("alpha-stub", pending=["sdist_check"]))
-    assert run(["list", "alpha-stub"], kovac_env)[1] == "Démo (alpha-stub): 1 step still to do.\n  1. check the sdist\n"
+    assert run(["list", "alpha-stub"], kovac_env)[1] == "Démo (alpha-stub): 1 step still to do.\n  1. check the sdist (sdist_check)\n"
 
 
 def test_list_one_stub_with_nothing_to_do(kovac_env):

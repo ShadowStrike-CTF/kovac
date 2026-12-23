@@ -7,6 +7,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -173,6 +174,20 @@ def test_done_refuses_a_real_pipe(env, flags):
     assert result.returncode == 130
     assert result.stderr.decode("utf-8").replace(os.linesep, "\n") == NO_TERMINAL
     assert registry(env).path.read_bytes() == before
+
+
+# --- the short names --------------------------------------------------------------------
+
+def test_list_shows_each_steps_short_name(env):
+    make_stub(env)
+    set_pending(env, *SENTENCES)
+    listed = run(["list", "exampletool"], env)[1].split("\n")[1:len(SENTENCES) + 1]
+    names = [match[1] for line in listed if (match := re.fullmatch(r"  \d\. .+ \((\w+)\)", line))]
+    assert names == list(SENTENCES)
+    for name in names:
+        code, out, err = done(["exampletool", name], env, Terminal("y\n"))
+        assert (code, err) == (0, "") and SENTENCES[name] in out
+    assert entry(env)["pending"] == []
 
 
 # --- refusals -------------------------------------------------------------------------
