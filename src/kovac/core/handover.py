@@ -251,6 +251,8 @@ def steps_for(keys: Iterable[str], *, shell: str, slug: str, version: str, stub:
     ``keys``, with the name step once. Every other key is left to the guide's own steps."""
     steps: list[LeftStep] = []
     name_step = False
+    # The file name the build writes: the package name with its hyphens as underscores.
+    archive = f"{slug.replace('-', '_')}-{version}.tar.gz"
     for key in keys:
         if key == "sdist_check":
             steps.append(LeftStep(
@@ -259,7 +261,7 @@ def steps_for(keys: Iterable[str], *, shell: str, slug: str, version: str, stub:
                 "TEMPLATE_GUIDE.md, CLAUDE.md or CLAUDE.local.md would be published.",
                 (temp_dir_command(shell), "python -m pip install build",
                  f"python -m build --sdist --outdir {quote(shell, slug + '_sdist')} {quote(shell, str(stub))}",
-                 f"python -m tarfile -l {quote(shell, f'{slug}_sdist/{slug}-{version}.tar.gz')}"),
+                 f"python -m tarfile -l {quote(shell, f'{slug}_sdist/{archive}')}"),
                 "a member list with no TEMPLATE_GUIDE.md, CLAUDE.md or CLAUDE.local.md",
                 "None of the three names is listed.",
             ))

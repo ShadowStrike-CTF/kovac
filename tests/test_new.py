@@ -613,8 +613,8 @@ def _assert_listed_first(env, key: str, words: str) -> None:
     assert (code, err) == (0, "")
     assert out.split("\n")[:3] == [
         "Example Tool (exampletool): 6 steps still to do.",
-        f"  1. {words}",
-        "  2. create the GitHub repository",
+        f"  1. {words} ({key})",
+        "  2. create the GitHub repository (github_repo)",
     ]
     code, out, err, _ = run(["list", "--json"], env)
     assert (code, err) == (0, "")

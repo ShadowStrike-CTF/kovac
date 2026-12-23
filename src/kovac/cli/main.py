@@ -167,8 +167,9 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     done_help = "Record that you did a pending step yourself."
     done = commands.add_parser("done", help=done_help, description=done_help)
     _add_global_options(done, top_level=False)
-    done.add_argument("slug", metavar="SLUG")
-    done.add_argument("step", metavar="STEP")
+    done.add_argument("slug", metavar="SLUG", help="The stub whose step you did.")
+    done.add_argument("step", metavar="STEP",
+                      help='The step\'s short name, shown in brackets by "kovac list SLUG".')
     # Accepted, as on the other commands, but it never answers this question, so the help leaves it out.
     done.add_argument("-y", "--yes", action="store_true", help=argparse.SUPPRESS)
 

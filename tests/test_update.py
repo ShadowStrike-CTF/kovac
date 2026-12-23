@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from conftest import needs_sydney_zone, remove_tree
 from fakes import MADE_UP_MARKER, FakeHttp
-from test_new import CLOCK, FLAGS, _pypi_down, no_builder, run, stub_dir
+from test_new import CLOCK, FLAGS, _pypi_down, no_builder, pypi_free, run, stub_dir
 
 from kovac.cli.main import build_parser
 from kovac.core import handover
@@ -642,6 +642,20 @@ def test_carried_steps_use_the_words_new_uses(env):
 
     assert step(update_guide, "Check the name on PyPI") == step(new_guide, "Check the name on PyPI")
     assert step(update_guide, "Build and list the sdist") == step(new_guide, "Build and list the sdist").replace("0.0.1", "0.0.2")
+
+
+def test_guides_name_the_sdist_file_with_underscores(env):
+    # The build writes example_tool-0.0.1.tar.gz for example-tool. The folder is named by kovac's own command.
+    argv = ["new", "example-tool", "-d", "Example Tool", "-t", "2", "-g", "c", "-x", "reserved", "-r", "example-tool", "-y"]
+    code, _, err, _ = run(argv, env, pypi_free("example-tool"), answers=[True], sdist_builder=no_builder)
+    assert code == 0, err
+    code, _, err, _ = run(["update", "example-tool", "-x", "walled", "-y"], env, FakeHttp(), clock=lambda: LATER)
+    assert code == 0, err
+    for command, version in (("new", "0.0.1"), ("update", "0.0.2")):
+        [guide] = handover_files(env, f"example-tool.{command}.*.md")
+        text = guide.read_text(encoding="utf-8")
+        assert "python -m build --sdist --outdir 'example-tool_sdist' " in text
+        assert f"\npython -m tarfile -l 'example-tool_sdist/example_tool-{version}.tar.gz'\n" in text
 
 
 def test_guide_has_no_carried_step_when_none_is_pending(env):

@@ -410,7 +410,9 @@ class UpdateRun:
 
     def pending(self, flow: Workflow) -> list[str]:
         """The registry's pending steps after this run: what was pending before (for
-        example the remote steps of a prepared "new"), less what this run did."""
+        example the remote steps of a prepared "new"), less what this run did. An sdist
+        check confirmed by hand was for the earlier version, so a new version puts that
+        step back, after any PyPI-name step; ``confirmed_by_hand`` itself is only read."""
         items = list(self.record.pending)
         if self.full:
             items = [item for item in items if item not in ("github_repo", "push")]
@@ -420,6 +422,10 @@ class UpdateRun:
                 items.append("tag")
         else:
             items += [item for item in ("push", "tag") if item not in items]
+        confirmed = {entry["step"] for entry in self.record.confirmed_by_hand or []}
+        if self.new.version != self.record.version and "sdist_check" in confirmed and "sdist_check" not in items:
+            after_name = [index + 1 for index, item in enumerate(items) if item in handover.PYPI_NAME_KEYS]
+            items.insert(max(after_name, default=0), "sdist_check")
         return items
 
     def _record_done(self, flow: Workflow) -> bool:
