@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import datetime
 import io
 import json
 import os
@@ -16,7 +17,7 @@ import pytest
 from conftest import needs_sydney_zone, with_process_basics
 from fakes import FakeHttp
 from test_new import FLAGS, _full_env, _full_http, _pypi_down, run
-from test_update import LATER, handover_files, make_stub, registry, update
+from test_update import LATER, _titles, handover_files, make_stub, registry, update, with_origin
 
 from kovac.cli.main import main
 from kovac.core.git import GitRunner
@@ -260,6 +261,100 @@ def test_update_keeps_the_steps_done_by_hand(env):
     kept = entry(env)["confirmed_by_hand"]
     assert update(["-x", "walled", "-y"], env)[0] == 0
     assert entry(env)["version"] == "0.0.2" and entry(env)["confirmed_by_hand"] == kept
+
+
+# --- the sdist check, when the version moves ---------------------------------------------
+
+SDIST_TITLE = "Build and list the sdist"
+#: A resumed run comes later than the run it finishes, so its guide is the newest by name.
+MINUTE = datetime.timedelta(minutes=1)
+
+
+def _confirm_sdist(env, *before: str) -> list[dict]:
+    """The sdist check pending on version 0.0.1, after ``before``, then confirmed by hand."""
+    set_pending(env, *before, "sdist_check", *entry(env)["pending"])
+    assert done(["exampletool", "sdist_check"], env, Terminal("y\n"))[0] == 0
+    assert "sdist_check" not in entry(env)["pending"]
+    return entry(env)["confirmed_by_hand"]
+
+
+def _newest_update_guide(env) -> str:
+    return handover_files(env, "exampletool.update.*.md")[-1].read_text(encoding="utf-8")
+
+
+def test_update_asks_for_the_sdist_check_again(env):
+    make_stub(env)
+    kept, pending = _confirm_sdist(env), entry(env)["pending"]
+    code, _, err, _ = update(["-x", "walled", "-y"], env)
+    assert code == 0, err
+    assert entry(env)["version"] == "0.0.2"
+    assert entry(env)["pending"] == ["sdist_check", *pending]
+    assert entry(env)["confirmed_by_hand"] == kept
+    guide = _newest_update_guide(env)
+    assert _titles(guide)[0] == SDIST_TITLE and _titles(guide).count(SDIST_TITLE) == 1
+    assert "\npython -m tarfile -l 'exampletool_sdist/exampletool-0.0.2.tar.gz'\n" in guide
+
+
+@pytest.mark.parametrize("name_step", ["pypi_name_check", "pypi_name_choice"])
+def test_update_puts_the_sdist_check_after_the_name_step(env, name_step):
+    make_stub(env)
+    _confirm_sdist(env, name_step)
+    code, _, err, _ = update(["-x", "walled", "-y"], env)
+    assert code == 0, err
+    assert entry(env)["pending"][:3] == [name_step, "sdist_check", "github_repo"]
+    assert _titles(_newest_update_guide(env))[:2] == ["Check the name on PyPI", SDIST_TITLE]
+
+
+def test_a_resumed_update_asks_for_the_sdist_check_once(env, tmp_path):
+    stub = make_stub(env)
+    kept = _confirm_sdist(env)
+    # The push fails after the new version is in the files and before the registry has it.
+    assert update(["-x", "walled", "--full", "-y"], env)[0] == 9
+    assert 'version = "0.0.2"' in (stub / "pyproject.toml").read_text(encoding="utf-8")
+    assert entry(env)["version"] == "0.0.1"
+    with_origin(env, tmp_path, stub)
+    code, _, err, _ = update(["--resume"], env, answers=[""], clock=LATER + MINUTE)
+    assert code == 0, err
+    assert entry(env)["pending"] == ["sdist_check", "pypi_environment", "trusted_publisher", "tag"]
+    # Stopped again before the tag, now with the new version in the registry.
+    code, _, err, _ = update(["--resume"], env, answers=[""], clock=LATER + 2 * MINUTE)
+    assert code == 0, err
+    assert entry(env)["pending"] == ["sdist_check", "pypi_environment", "trusted_publisher", "tag"]
+    assert _titles(_newest_update_guide(env)).count(SDIST_TITLE) == 1
+    assert entry(env)["confirmed_by_hand"] == kept
+
+
+def test_a_resumed_update_keeps_the_new_sdist_check(env, tmp_path):
+    with_origin(env, tmp_path, make_stub(env))
+    _confirm_sdist(env)
+    code, _, err, _ = update(["-x", "walled", "--full", "-y"], env, answers=[""])
+    assert code == 0, err
+    assert entry(env)["version"] == "0.0.2" and entry(env)["pending"][0] == "sdist_check"
+    # The person checks the new version, then resumes to push its tag.
+    assert done(["exampletool", "sdist_check"], env, Terminal("y\n"))[0] == 0
+    code, _, err, _ = update(["--resume"], env, answers=["v0.0.2"], clock=LATER + MINUTE)
+    assert code == 0, err
+    assert entry(env)["last_tag"] == "v0.0.2" and entry(env)["pending"] == ["pypi_environment"]
+    assert [item["step"] for item in entry(env)["confirmed_by_hand"]] == ["sdist_check", "sdist_check"]
+    assert SDIST_TITLE not in _titles(_newest_update_guide(env))
+
+
+def test_update_does_not_add_an_sdist_check_never_confirmed(env):
+    make_stub(env)
+    before = entry(env)["pending"]
+    assert "confirmed_by_hand" not in entry(env)
+    assert update(["-x", "walled", "-y"], env)[0] == 0
+    assert entry(env)["version"] == "0.0.2" and entry(env)["pending"] == before
+    assert SDIST_TITLE not in _titles(_newest_update_guide(env))
+
+
+def test_update_does_not_bring_back_another_confirmed_step(env):
+    make_stub(env)
+    assert done(["exampletool", "github_repo"], env, Terminal("y\n"))[0] == 0
+    before = entry(env)["pending"]
+    assert update(["-x", "walled", "-y"], env)[0] == 0
+    assert entry(env)["version"] == "0.0.2" and entry(env)["pending"] == before
+    assert "github_repo" not in before and "sdist_check" not in before
 
 
 def test_a_resumed_new_keeps_the_steps_done_by_hand(env, tmp_path):
