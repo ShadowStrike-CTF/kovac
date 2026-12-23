@@ -280,3 +280,11 @@ def test_done_help_says_what_it_does(env):
         assert main(argv, env=env, http=FakeHttp(), out=out, err=io.StringIO()) == 0
         assert "Record that you did a pending step yourself." in " ".join(out.getvalue().split())
     assert out.getvalue().startswith("usage: kovac done ") and "SLUG STEP" in out.getvalue()
+
+
+def test_done_help_explains_slug_and_step(env):
+    out = io.StringIO()
+    assert main(["done", "--help"], env=env, http=FakeHttp(), out=out, err=io.StringIO()) == 0
+    shown = " ".join(out.getvalue().split())
+    assert " SLUG The stub whose step you did. " in shown
+    assert ' STEP The step\'s short name, shown in brackets by "kovac list SLUG". ' in shown
