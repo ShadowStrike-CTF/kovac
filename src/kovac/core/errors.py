@@ -327,6 +327,9 @@ MESSAGES: dict[str, MessageSpec] = {
     "done_no_terminal": MessageSpec(
         ExitCode.ABORTED, "kovac done needs a person at the keyboard. Run it in a terminal."
     ),
+    "public_no_terminal": MessageSpec(
+        ExitCode.ABORTED, "The public steps need a person at the keyboard. Run it in a terminal."
+    ),
     "internal": MessageSpec(
         ExitCode.INTERNAL,
         "Unexpected error: {exception_type}: {message}",

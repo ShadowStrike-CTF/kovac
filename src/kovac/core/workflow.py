@@ -39,6 +39,9 @@ class Reporter(Protocol):
 
 
 class Prompter(Protocol):
+    def at_terminal(self) -> bool:
+        """True when a person can type the answers: input is a real terminal."""
+
     def ask(self, prompt: str) -> str:
         """Ask for a line of text. Ctrl+C raises KeyboardInterrupt."""
 

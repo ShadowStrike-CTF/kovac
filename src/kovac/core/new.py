@@ -887,12 +887,19 @@ class NewRun:
 
     # --- running -----------------------------------------------------------------------
 
+    def _require_person(self) -> None:
+        """A full run stops here unless input is a real terminal (exit 130). A dry run
+        does no public step, resumed or not, so it goes on."""
+        if self.full and not self.opts.dry_run and not self.ctx.prompter.at_terminal():
+            raise error("public_no_terminal")
+
     def run(self) -> NewOutcome:
         if self.opts.resume:
             journal = RunJournal.resume(self.ctx.config.home, self.opts.slug, COMMAND)
             inputs = journal.inputs
             self.spec = spec_from_inputs(inputs["spec"])
             self.full = bool(inputs.get("full"))
+            self._require_person()
             self.opts.no_tag = bool(inputs.get("no_tag")) or self.opts.no_tag
             if self.opts.force and not inputs.get("force"):
                 # --force given now is kept, and saved for any later resume.
@@ -905,6 +912,7 @@ class NewRun:
             self.github_status = None
         else:
             journal = None
+            self._require_person()
             self.collect()
             for line in self.summary_lines():
                 self.ctx.reporter.info(line)

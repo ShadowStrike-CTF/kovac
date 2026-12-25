@@ -500,12 +500,21 @@ class UpdateRun:
         handover.check_outside(self.opts.handover_dir, self.stub)
         self.files = StubFiles(self.stub, self.record.import_name)
 
+    def _require_person(self) -> None:
+        """A full run stops here unless input is a real terminal (exit 130)."""
+        if self.full and not self.ctx.prompter.at_terminal():
+            raise error("public_no_terminal")
+
     def run(self) -> UpdateOutcome:
         self.refuse_early()
         if self.opts.resume:
             journal = RunJournal.resume(self.ctx.config.home, self.opts.slug, COMMAND)
             self._load(journal.inputs)
+            # A resumed update does its steps for real, even with --dry-run.
+            self._require_person()
         else:
+            if not self.opts.dry_run:
+                self._require_person()
             if RunJournal.exists(self.ctx.config.home, self.opts.slug, COMMAND):
                 raise error("journal_exists", command=COMMAND, slug=self.opts.slug,
                             journal_path=self.ctx.config.home / "runs" / f"{self.opts.slug}.{COMMAND}.json")
