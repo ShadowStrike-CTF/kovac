@@ -375,7 +375,10 @@ class NewRun:
             else:
                 prompt = text_prompt(rules, tier, display)
                 text = self._ask(prompt, lambda raw: validate.text_mode(raw or "1"), None, "Public text", "--text")
-            if opts.repo is not None or opts.no_input:
+            # With every other answer given as a flag, the name is the default one, not a question.
+            # The summary still shows it.
+            others_are_flags = None not in (opts.display, opts.tier, opts.origin, opts.text)
+            if opts.repo is not None or opts.no_input or others_are_flags:
                 repo = validate.require(validate.repo(opts.repo or slug), "Repository name")
             else:
                 repo = self._ask(

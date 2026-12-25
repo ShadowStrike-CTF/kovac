@@ -215,6 +215,30 @@ def test_invalid_flag_is_reasked_in_wizard_mode(env):
     assert prompter.prompts[0] == "Display name (e.g. Canalis): "
 
 
+PROMPT_REPO = "GitHub repository name [exampletool]: "
+#: The four answers that, given together as flags, leave only the repository name.
+FOUR_FLAGS = {"-d": "Example Tool", "-t": "2", "-g": "c", "-x": "reserved"}
+
+
+def test_the_repository_name_is_not_asked_when_the_other_answers_are_flags(env):
+    argv = ["new", "exampletool", *(part for pair in FOUR_FLAGS.items() for part in pair)]
+    code, out, err, prompter = run(argv, env, answers=[True, True])
+    assert code == 0, err
+    assert PROMPT_REPO not in prompter.prompts and prompter.prompts[-1] == "Proceed? [y/N]: "
+    assert "  GitHub    : github.com/ShadowStrike-CTF/exampletool" in out.split("\n")
+    assert Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool").repo == "exampletool"
+
+
+@pytest.mark.parametrize(("missing", "typed"), [("-d", "Example Tool"), ("-t", "2"), ("-g", "4"), ("-x", "2")])
+def test_the_repository_name_is_still_asked_when_one_flag_is_missing(env, missing, typed):
+    argv = ["new", "exampletool", "-y", *(part for pair in FOUR_FLAGS.items() if pair[0] != missing for part in pair)]
+    answers = [True, typed, "other-repo"] if missing == "-x" else [typed, True, "other-repo"]
+    code, _, err, prompter = run(argv, env, answers=answers)
+    assert code == 0, err
+    assert prompter.prompts[-1] == PROMPT_REPO
+    assert Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool").repo == "other-repo"
+
+
 def test_stdlib_name_warns_and_asks(env):
     http = pypi_free("json")
     code, out, _, prompter = run(["new", "json", "-d", "Example Tool", "-t", "4", "-g", "m", "-x", "walled", "-r", "json"], env, http, answers=[True, True])
