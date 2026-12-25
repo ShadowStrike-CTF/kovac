@@ -214,7 +214,8 @@ MESSAGES: dict[str, MessageSpec] = {
     "not_registered": MessageSpec(
         ExitCode.STUB_NOT_FOUND,
         "\"{slug}\" is not in kovac's registry.",
-        'A stub made before kovac must be adopted first: run "kovac adopt {slug}".',
+        'A stub made before kovac must be adopted first: run "kovac adopt {slug}". '
+        "kovac changes only name-holding stubs, never a working tool.",
     ),
     "list_not_registered": MessageSpec(
         ExitCode.STUB_NOT_FOUND,
@@ -230,6 +231,11 @@ MESSAGES: dict[str, MessageSpec] = {
         ExitCode.STUB_NOT_FOUND,
         "No stub folder at {path}.",
         "Pass --path to the stub's folder, or add a line like stubs_dir = '<folder>' to {config_path}.",
+    ),
+    "adopt_working_tool": MessageSpec(
+        ExitCode.STUB_LAYOUT,
+        "{slug} is at {version}, and its files are not a stub's. kovac handles only name-holding stubs.",
+        "A working tool is released by its tag, without kovac. Do not change its files to fit.",
     ),
     "adopt_no_git": MessageSpec(
         ExitCode.STUB_NOT_FOUND,
@@ -327,7 +333,8 @@ MESSAGES: dict[str, MessageSpec] = {
     "layout_unrecognised": MessageSpec(
         ExitCode.STUB_LAYOUT,
         "Cannot find {field} in {file} (expected exactly one line like: {pattern_example}).",
-        "The stub has been edited by hand; update it manually or restore the standard layout.",
+        "If this is a working tool, leave its files alone; it does not belong in kovac. "
+        "If it is a stub edited by hand, check the lines shown here.",
     ),
     "layout_disagree": MessageSpec(
         ExitCode.STUB_LAYOUT,

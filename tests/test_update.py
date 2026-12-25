@@ -73,7 +73,8 @@ def test_not_registered_exit_12(env):
     assert code == 12 and out == "Internal-marker list: 1 string loaded.\n"
     assert err == (
         'kovac: error: "exampletool" is not in kovac\'s registry.\n'
-        '  hint: A stub made before kovac must be adopted first: run "kovac adopt exampletool".\n'
+        '  hint: A stub made before kovac must be adopted first: run "kovac adopt exampletool". '
+        "kovac changes only name-holding stubs, never a working tool.\n"
     )
 
 

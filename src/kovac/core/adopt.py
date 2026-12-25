@@ -6,10 +6,13 @@ Registry only: no file in the stub changes, no commit is made, nothing is
 pushed and no network call is made. kovac asks the tier, origin and public
 text once, renders what the six stub files should say for those answers,
 and compares that line by line with the files on disk. Any difference is
-refused (exit 15), listing every file and line that differs; a line kovac
+refused (exit 15), listing the first ten lines that differ; a line kovac
 did not write itself is shown only as the SHA-256 of its bytes. A line an
 earlier template wrote differently is accepted either way. A stub at
 0.1.0 or above is still adopted and recorded, and ``update`` will refuse it.
+A working tool is refused with its own message, before any question: its
+version is one ``update`` would refuse, and git tracks a Python file that no
+stub has.
 """
 
 from __future__ import annotations
@@ -22,11 +25,13 @@ from kovac import __version__
 from kovac.core import inventory, validate
 from kovac.core.errors import ExitCode, error
 from kovac.core.models import HistoryEntry, PublicText, StubRecord, StubSpec
-from kovac.core.new import PROMPT_C2, PROMPT_ORIGIN, PROMPT_TIER, text_prompt, tier_words
+from kovac.core.new import PROMPT_C2, PROMPT_ORIGIN, PROMPT_TIER, PUBLIC_STEPS, text_prompt, tier_words
 from kovac.core.stubfile import line_sha256
 from kovac.core.template import TemplateSource, earlier_lines_in, earlier_lines_note, with_earlier_lines
 
 COMMAND = "adopt"
+#: The most differences shown; a longer list ends with how many more there are.
+MAX_SHOWN = 10
 PROMPT_CONFIRM = "Record {display} ({slug}) in the registry? kovac will not change any file. [y/N]: "
 _YEAR_RE = re.compile(r"©\s*(\d{4})\b")
 _VERSION_SHAPE_RE = re.compile(r"^[0-9A-Za-z.+!-]+$")
@@ -106,13 +111,15 @@ def shown_line(raw: bytes | None, own: set[str]) -> str:
 
 def difference_lines(differences: list[Difference], own: set[str]) -> list[str]:
     lines = []
-    for diff in differences:
+    for diff in differences[:MAX_SHOWN]:
         if diff.line is None:
             lines.append(f"  {diff.file}: missing")
             continue
         expected = "(no line)" if diff.expected is None else diff.expected
         lines.append(f"  {diff.file} line {diff.line}: kovac would write: {expected}")
         lines.append(f"  {' ' * len(diff.file)}      found: {shown_line(diff.found_raw, own)}")
+    if len(differences) > MAX_SHOWN:
+        lines.append(f"  … and {len(differences) - MAX_SHOWN} more.")
     return lines
 
 
@@ -191,12 +198,28 @@ class AdoptRun:
             raise error("adopt_no_git", path=folder)
         return folder
 
+    def _above(self, version: str) -> bool:
+        """Whether ``update`` would refuse this version."""
+        refuses_from = validate.parse_version(self.rules.update_refuses_from or "") or validate.STUB_CEILING
+        parts = validate.parse_version(version)
+        return parts is None or parts >= refuses_from
+
+    def _refuse_working_tool(self, folder: Path, slug: str, version: str) -> None:
+        own = inventory.stub_files(slug.replace("-", "_"))
+        if any(name.endswith(".py") and name not in own for name in self.ctx.git.ls_files(folder)):
+            raise error("adopt_working_tool", slug=slug, version=version)
+
     def run(self) -> AdoptOutcome:
         opts, ctx, rules = self.opts, self.ctx, self.rules
         slug = validate.require(validate.slug(opts.slug), "Package name")
         if ctx.registry.get(slug) is not None:
             raise error("already_registered", slug=slug)
         folder = self.folder()
+        _, version = inventory.read_project(folder)
+        readable = version is not None and _VERSION_SHAPE_RE.match(version) is not None
+        above = readable and self._above(version)
+        if above:
+            self._refuse_working_tool(folder, slug, version)
 
         display, year = read_readme(folder)
         if display is None:
@@ -205,8 +228,7 @@ class AdoptRun:
         if ctx.markers.hit(display):
             # Checked before any prompt can show the name.
             raise error("template_internal_marker", file="README.md", line=1)
-        _, version = inventory.read_project(folder)
-        if version is None or not _VERSION_SHAPE_RE.match(version):
+        if not readable:
             raise error("layout_unrecognised", field="the version", file="pyproject.toml",
                         pattern_example='version = "0.0.1"')
         remote = ctx.git.run(["remote", "get-url", "origin"], folder, check=False)
@@ -248,9 +270,6 @@ class AdoptRun:
                 ),
             )
 
-        refuses_from = validate.parse_version(rules.update_refuses_from or "") or validate.STUB_CEILING
-        parts = validate.parse_version(version)
-        above = parts is None or parts >= refuses_from
         if above:
             ctx.reporter.warning(
                 f"{slug} is at {version}. A stub at 0.1.0 or above needs a decision by whoever keeps your brand rules first; kovac will not "
@@ -266,14 +285,15 @@ class AdoptRun:
             rules_version=rules.rules_version, version=version, github_org=org, repo=repo,
             github_url=f"https://github.com/{org}/{repo}", local_path=str(folder.resolve()),
             template_version=None, created_at=now, updated_at=now, last_tag=None,
-            # Never pushed (no origin remote): creating the repository and the push are still to do.
-            pending=[] if remote_url else ["github_repo", "push"],
+            # Never pushed (no origin remote): every public step is still to do.
+            pending=[] if remote_url else list(PUBLIC_STEPS),
             history=[HistoryEntry(COMMAND, now, version, [], commit, None, __version__)],
             adopted=True, development=development, dev_repos=dev_repos,
         )
         shown_dev = inventory.NOT_CHECKED_SHOWN if development == inventory.NOT_CHECKED else development
+        matches = "this template or an earlier one" if earlier else "what kovac would write"
         for line in (
-            f"Adopt {slug}: every stub file matches what kovac would write.",
+            f"Adopt {slug}: every stub file matches {matches}.",
             f"  Display     : {display}",
             f"  Tier        : {tier_words(tier, entry)}, origin {origin}",
             f"  Public text : {text}",

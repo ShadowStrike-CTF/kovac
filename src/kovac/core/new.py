@@ -67,6 +67,8 @@ PROMPT_TEXT = (
 )
 
 #: What each pending step key means, in the words shown on screen. The registry keeps the keys.
+#: The steps that publish a stub, in order: all still to do when nothing was pushed.
+PUBLIC_STEPS = ("github_repo", "pypi_environment", "push", "trusted_publisher", "tag")
 PENDING_WORDS = {
     "pypi_name_check": "check the name on PyPI",
     "pypi_name_choice": "choose a name PyPI does not show as taken",
@@ -615,7 +617,7 @@ class NewRun:
         if not (flow.data.get("sdist") or {}).get("ran", True):
             items.append("sdist_check")
         if not self.full:
-            return items + ["github_repo", "pypi_environment", "push", "trusted_publisher", "tag"]
+            return [*items, *PUBLIC_STEPS]
         if not (flow.data.get("environment") or {}).get("created", True):
             items.append("pypi_environment")
         if flow.marks().get("tag") not in (Mark.DONE, Mark.SKIPPED):
