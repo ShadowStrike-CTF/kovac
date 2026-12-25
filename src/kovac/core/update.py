@@ -23,7 +23,7 @@ from kovac.core import handover, report, validate
 from kovac.core.errors import ExitCode, KovacError, error
 from kovac.core.handover import Done, Handover, LeftStep, LocalTime
 from kovac.core.models import HistoryEntry, PublicText, RunStatus, StubRecord
-from kovac.core.new import TRAILER, _secrets
+from kovac.core.new import _secrets, commit_message
 from kovac.core.runstate import RunJournal
 from kovac.core.stubfile import LineChange, StubFiles, StubValues
 from kovac.core.workflow import Context, Mark, Step, Workflow
@@ -79,7 +79,8 @@ class UpdateOptions:
 
 @dataclass
 class UpdateDeps:
-    trailer_model: str
+    trailer_model: str | None
+    """The model named in the commit, or None for a commit with no trailer."""
     clone_url: Any = None
     """Optional ``(org, repo) -> url`` to clone from; default github.com over HTTPS."""
 
@@ -360,9 +361,7 @@ class UpdateRun:
         return git.head(self.stub) != self.parent and git.head_subject(self.stub) == self._subject()
 
     def _step_commit(self, flow: Workflow) -> dict[str, Any]:
-        message = f"{self._subject()}\n\n{TRAILER.format(model=self.deps.trailer_model)}\n"
-        if self.ctx.markers.hit(message):
-            raise error("trailer_invalid", reason="the commit message would contain internal-only text", config_path="the kovac config")
+        message = commit_message(self._subject(), self.deps.trailer_model, self.ctx.markers)
         names = [row[0] for row in (flow.data.get("apply") or {}).get("files", [])] or list(self.files.names)
         self.ctx.git.add_paths(self.stub, names)
         return {"commit": self.ctx.git.commit(self.stub, message)}

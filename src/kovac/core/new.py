@@ -163,7 +163,8 @@ class NewOptions:
 class NewDeps:
     pypi: PyPIClient
     github: GitHubClient | None
-    trailer_model: str
+    trailer_model: str | None
+    """The model named in the commit, or None for a commit with no trailer."""
     sdist_builder: Builder = python_build
     remote_url: Any = None
     """Optional ``(org, repo) -> url`` for the push remote; tests use a local bare repository."""
@@ -185,26 +186,24 @@ class NewOutcome:
 
 # --- small helpers ---------------------------------------------------------------------
 
-def trailer_line(model: str) -> str:
-    return TRAILER.format(model=model)
-
-
-def check_trailer_model(model: str | None, markers, config_path: Path) -> str:
-    """The configured trailer model, checked (exit 14)."""
+def check_trailer_model(model: str | None, markers) -> str | None:
+    """The model to name in this run's commit, checked (exit 14). None when none was set."""
     if not model or not model.strip():
-        raise error("trailer_unset", config_path=config_path)
+        return None
     if any(ch in model for ch in "<>\r\n"):
-        raise error("trailer_invalid", reason="it contains <, > or a line break", config_path=config_path)
+        raise error("trailer_invalid", reason="it contains <, > or a line break")
     if markers.hit(model):
-        raise error("trailer_invalid", reason="it contains internal-only text", config_path=config_path)
+        raise error("trailer_invalid", reason="it contains internal-only text")
     return model.strip()
 
 
-def commit_message(display: str, model: str, markers) -> str:
-    message = f"{SUBJECT.format(display=display)}\n\n{trailer_line(model)}\n"
+def commit_message(subject: str, model: str | None, markers) -> str:
+    """The subject alone, or with the trailer when a model was set for this run."""
+    message = f"{subject}\n"
+    if model is not None:
+        message += f"\n{TRAILER.format(model=model)}\n"
     if markers.hit(message):
-        raise error("trailer_invalid", reason="the commit message would contain internal-only text",
-                    config_path="the kovac config")
+        raise error("trailer_invalid", reason="the commit message would contain internal-only text")
     return message
 
 
@@ -541,7 +540,7 @@ class NewRun:
     def _step_commit(self, flow: Workflow) -> dict[str, Any]:
         git, target = self.ctx.git, self.target
         files = sorted(rel for rel, _ in _walk(target))
-        message = commit_message(self.spec.display_name, self.deps.trailer_model, self.ctx.markers)
+        message = commit_message(self._expected_subject(), self.deps.trailer_model, self.ctx.markers)
         git.add_paths(target, files)
         sha = git.commit(target, message)
         listed = git.ls_files(target)

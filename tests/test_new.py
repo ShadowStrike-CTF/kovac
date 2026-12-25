@@ -385,16 +385,42 @@ def test_mk_missing_marker_list_exit_14_before_anything(env, command):
     assert http.calls == []
 
 
-def test_trailer_unset_exit_14(env):
-    del env["KOVAC_TRAILER_MODEL"]
-    code, _, err, _ = run(FLAGS, env)
-    assert code == 14
-    assert err.split("\n")[:2] == [
-        "kovac: error: Commit trailer model is not configured.",
-        "  hint: kovac adds the rest of the Co-Authored-By line itself. "
-        f"Add this line to {Path(env['KOVAC_HOME']) / 'config.toml'}: "
-        "trailer_model = '<model name>' (the model name only, not the whole line).",
-    ]
+def _last_message(env) -> str:
+    return git(env).run(["log", "-1", "--format=%B"], stub_dir(env)).stdout
+
+
+def _set_trailer_variable(env, value) -> None:
+    env.pop("KOVAC_TRAILER_MODEL", None)
+    if value is not None:
+        env["KOVAC_TRAILER_MODEL"] = value
+
+
+@pytest.mark.parametrize("value", [None, "", "  "], ids=["unset", "empty", "blank"])
+def test_no_trailer_is_written_when_no_model_is_set(env, value):
+    _set_trailer_variable(env, value)
+    code, _, err, _ = run(FLAGS, env, answers=[True])
+    assert (code, err) == (0, "")
+    assert _last_message(env).rstrip("\n") == "chore: initial stub — Example Tool namespace secured"
+
+
+def test_one_trailer_is_written_when_a_model_is_set_for_the_run(env):
+    _set_trailer_variable(env, " Example Model 2 ")
+    code, _, err, _ = run(FLAGS, env, answers=[True])
+    assert (code, err) == (0, "")
+    assert _last_message(env).count("Co-Authored-By:") == 1
+    assert "(Example Model 2)" in _last_message(env)
+
+
+def test_a_model_in_the_config_file_writes_no_trailer_and_warns_once(env):
+    _set_trailer_variable(env, None)
+    path = Path(env["KOVAC_HOME"]) / "config.toml"
+    path.write_text("trailer_model = 'Example Model 1'\n", encoding="utf-8")
+    code, _, err, _ = run(FLAGS, env, answers=[True])
+    assert (code, err) == (0, (
+        f"kovac: warning: trailer_model in {path} is not used any more. A commit names a model only when "
+        "KOVAC_TRAILER_MODEL is set for that run.\n"
+    ))
+    assert "Co-Authored-By" not in _last_message(env)
 
 
 @pytest.mark.parametrize(

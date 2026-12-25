@@ -37,7 +37,8 @@ def test_no_config_file_gives_defaults(kovac_env):
     assert config.get("run_mode") == "prepare"
     assert config.get("default_branch") == "main"
     assert config.get("template_dir") is None
-    assert config.get("trailer_model") is None
+    with pytest.raises(KeyError):
+        config.get("trailer_model")
     assert config.get_path("handover_dir") == config.home / "handovers"
     assert config.get_path("workspace") == Path.cwd().resolve()
     assert config.warnings == ()
@@ -74,7 +75,9 @@ def test_every_env_variable(kovac_env, tmp_path):
     assert config.get_path("workspace") == (tmp_path / "w").resolve()
     assert config.get_path("rules_file") == (tmp_path / "r.toml").resolve()
     assert config.get_path("handover_dir") == (tmp_path / "h").resolve()
-    assert config.get("trailer_model") == "Model X"
+    # The trailer's variable belongs to one run. It is not a setting.
+    with pytest.raises(KeyError):
+        config.get("trailer_model")
 
 
 def test_path_expansion_uses_the_given_environment(kovac_env, tmp_path):
@@ -188,10 +191,22 @@ def test_cf04_wrong_types_are_exit_14(kovac_env, text, reason):
 
 
 def test_hc_a_setting_inside_folder_notes_is_named(kovac_env):
-    path = _write_config(kovac_env, '[folder_notes]\nexampletool = "made-up note"\ntrailer_model = "Example Model 1"\n')
+    path = _write_config(kovac_env, '[folder_notes]\nexampletool = "made-up note"\n'
+                         'template_dir = "made-up folder"\ntrailer_model = "Example Model 1"\n')
     config = load_config(kovac_env)
-    assert config.get("trailer_model") is None
+    assert config.get("template_dir") is None
     assert config.warnings == (
-        f'{path}: "trailer_model" is inside the [folder_notes] table, so it is read as a note, not as a '
+        f'{path}: "template_dir" is inside the [folder_notes] table, so it is read as a note, not as a '
         "setting. Move that line above the [folder_notes] line.",
     )
+
+
+@pytest.mark.parametrize("line", ['trailer_model = "Example Model 1"', "trailer_model = 1", 'trailer_model = ""'])
+def test_a_trailer_model_line_is_not_used_and_says_so_once(kovac_env, line):
+    path = _write_config(kovac_env, f'{line}\ngithub_org = "FileOrg"\n')
+    config = load_config(kovac_env)
+    assert config.warnings == (
+        f"trailer_model in {path} is not used any more. A commit names a model only when KOVAC_TRAILER_MODEL "
+        "is set for that run.",
+    )
+    assert config.get("github_org") == "FileOrg"

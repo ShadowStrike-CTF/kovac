@@ -33,7 +33,7 @@ from kovac.core import adopt as adoption
 from kovac.core import handover as handover_file
 from kovac.core import inventory as inv
 from kovac.core import validate
-from kovac.core.config import load_config
+from kovac.core.config import TRAILER_VARIABLE, load_config
 from kovac.core.done import run_done
 from kovac.core.errors import ExitCode, KovacError, error
 from kovac.core.git import GitRunner
@@ -363,7 +363,7 @@ def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) 
     for message in config.warnings:
         term.warning(message)
     markers = _load_markers(term, config)
-    trailer = check_trailer_model(config.get("trailer_model"), markers, config.path)
+    trailer = check_trailer_model(env.get(TRAILER_VARIABLE), markers)
     observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
     git = GitRunner(env, observer=observer)
     git.check_version()
@@ -449,7 +449,7 @@ def _print_outcome(term: Terminal, outcome) -> int:
 
 def _cmd_update(args, term: Terminal, env, http: HttpClient, extras: dict) -> int:
     config, markers = _writing_preflight(args, term, env)
-    trailer = check_trailer_model(config.get("trailer_model"), markers, config.path)
+    trailer = check_trailer_model(env.get(TRAILER_VARIABLE), markers)
     observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
     git = GitRunner(env, observer=observer)
     git.check_version()

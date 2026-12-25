@@ -693,3 +693,39 @@ def test_diff_and_report_lines_in_line_order(env):
     assert out.index("@@ line 10 @@") < out.index("@@ line 11 @@")
     report = handover_files(env, "exampletool.update-report.*.md")[0].read_text(encoding="utf-8")
     assert report.index("| pyproject.toml | 10 |") < report.index("| pyproject.toml | 11 |")
+
+
+# --- the commit names a model only when told for that run ---------------------------
+
+def _update_message(env, value) -> tuple[str, str]:
+    """The last commit message and stderr after an update, with the variable set to ``value``."""
+    stub = make_stub(env)
+    env.pop("KOVAC_TRAILER_MODEL", None)
+    if value is not None:
+        env["KOVAC_TRAILER_MODEL"] = value
+    code, _, err, _ = update(["-x", "walled", "-y"], env)
+    assert code == 0, err
+    return GitRunner(env).run(["log", "-1", "--format=%B"], stub).stdout.rstrip("\n"), err
+
+
+@pytest.mark.parametrize("value", [None, "", "  "], ids=["unset", "empty", "blank"])
+def test_update_writes_no_trailer_when_no_model_is_set(env, value):
+    assert _update_message(env, value) == ("chore: update stub — Example Tool", "")
+
+
+def test_update_writes_one_trailer_when_a_model_is_set_for_the_run(env):
+    message, err = _update_message(env, "Example Model 2")
+    assert err == ""
+    assert message.startswith("chore: update stub — Example Tool\n\nCo-Authored-By: ")
+    assert message.count("Co-Authored-By:") == 1 and "(Example Model 2)" in message
+
+
+def test_update_ignores_a_model_in_the_config_file_and_warns_once(env):
+    path = Path(env["KOVAC_HOME"]) / "config.toml"
+    path.write_text("trailer_model = 'Example Model 1'\n", encoding="utf-8")
+    message, err = _update_message(env, None)
+    assert message == "chore: update stub — Example Tool"
+    assert err == (
+        f"kovac: warning: trailer_model in {path} is not used any more. A commit names a model only when "
+        "KOVAC_TRAILER_MODEL is set for that run.\n"
+    )
