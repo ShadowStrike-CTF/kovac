@@ -177,8 +177,10 @@ def test_a_piped_practice_run_still_works(env, stub_and_bare):
     assert code == 0, err
     assert out.endswith("Dry run: nothing was written.\n")
     after = everything(env, bare)
-    # A practice update still fetches from origin, and git notes that in this file.
-    after["stub"].pop(".git/FETCH_HEAD", None)
+    # A practice update still fetches from origin, and git notes that in FETCH_HEAD. Newer
+    # versions of git also record the default branch of the remote, in the other two files.
+    for name in ("FETCH_HEAD", "refs/remotes/origin/HEAD", "logs/refs/remotes/origin/HEAD"):
+        after["stub"].pop(f".git/{name}", None)
     assert after == before
 
 
