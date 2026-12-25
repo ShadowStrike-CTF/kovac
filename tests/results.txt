@@ -2,16 +2,16 @@ kovac test results
 ==================
 
 [python 3.11.18]
-run at (UTC): 2026-12-25T01:31:36+00:00
+run at (UTC): 2026-12-25T16:06:47+00:00
 python 3.11.18 · pytest 9.1.1 · Linux x86_64
 pytest in results_2026-12-01.txt: 9.2.0 (3.11, 3.12 and 3.13); this run: 9.1.1
 live: KOVAC_LIVE not set (live checks skipped)
-bundled zip sha256: 372f5e379015a03b127ed1d4d6775c4c28fa95413e6584223d967cfc03707448
+bundled zip sha256: 3ea6d20a2d7cb0a15dbd21a376223aa13bb90759165fd5ae5115653995c908e2
 brand_rules.toml sha256: ef850db0e0186b7e7d3e31dcb1ee1491ac25844b9e96974a7706b10d703494f2
 pytest exit status: 0
-totals: 971 passed, 10 skipped
+totals: 991 passed, 10 skipped
 by file:
-  tests/test_adopt.py: 31 passed
+  tests/test_adopt.py: 44 passed
   tests/test_cli.py: 74 passed
   tests/test_config.py: 25 passed
   tests/test_core_purity.py: 1 passed
@@ -41,21 +41,21 @@ by file:
   tests/test_runstate.py: 28 passed
   tests/test_sdist.py: 16 passed
   tests/test_stubfile.py: 13 passed
-  tests/test_template.py: 46 passed
-  tests/test_update.py: 64 passed
+  tests/test_template.py: 48 passed
+  tests/test_update.py: 69 passed
   tests/test_validate.py: 93 passed
 
 [python 3.12.3]
-run at (UTC): 2026-12-25T01:31:45+00:00
+run at (UTC): 2026-12-25T16:07:33+00:00
 python 3.12.3 · pytest 9.1.1 · Linux x86_64
 pytest in results_2026-12-01.txt: 9.2.0 (3.11, 3.12 and 3.13); this run: 9.1.1
 live: KOVAC_LIVE not set (live checks skipped)
-bundled zip sha256: 372f5e379015a03b127ed1d4d6775c4c28fa95413e6584223d967cfc03707448
+bundled zip sha256: 3ea6d20a2d7cb0a15dbd21a376223aa13bb90759165fd5ae5115653995c908e2
 brand_rules.toml sha256: ef850db0e0186b7e7d3e31dcb1ee1491ac25844b9e96974a7706b10d703494f2
 pytest exit status: 0
-totals: 971 passed, 10 skipped
+totals: 991 passed, 10 skipped
 by file:
-  tests/test_adopt.py: 31 passed
+  tests/test_adopt.py: 44 passed
   tests/test_cli.py: 74 passed
   tests/test_config.py: 25 passed
   tests/test_core_purity.py: 1 passed
@@ -85,21 +85,21 @@ by file:
   tests/test_runstate.py: 28 passed
   tests/test_sdist.py: 16 passed
   tests/test_stubfile.py: 13 passed
-  tests/test_template.py: 46 passed
-  tests/test_update.py: 64 passed
+  tests/test_template.py: 48 passed
+  tests/test_update.py: 69 passed
   tests/test_validate.py: 93 passed
 
 [python 3.13.18]
-run at (UTC): 2026-12-25T01:31:44+00:00
+run at (UTC): 2026-12-25T16:08:13+00:00
 python 3.13.18 · pytest 9.1.1 · Linux x86_64
 pytest in results_2026-12-01.txt: 9.2.0 (3.11, 3.12 and 3.13); this run: 9.1.1
 live: KOVAC_LIVE not set (live checks skipped)
-bundled zip sha256: 372f5e379015a03b127ed1d4d6775c4c28fa95413e6584223d967cfc03707448
+bundled zip sha256: 3ea6d20a2d7cb0a15dbd21a376223aa13bb90759165fd5ae5115653995c908e2
 brand_rules.toml sha256: ef850db0e0186b7e7d3e31dcb1ee1491ac25844b9e96974a7706b10d703494f2
 pytest exit status: 0
-totals: 971 passed, 10 skipped
+totals: 991 passed, 10 skipped
 by file:
-  tests/test_adopt.py: 31 passed
+  tests/test_adopt.py: 44 passed
   tests/test_cli.py: 74 passed
   tests/test_config.py: 25 passed
   tests/test_core_purity.py: 1 passed
@@ -129,8 +129,8 @@ by file:
   tests/test_runstate.py: 28 passed
   tests/test_sdist.py: 16 passed
   tests/test_stubfile.py: 13 passed
-  tests/test_template.py: 46 passed
-  tests/test_update.py: 64 passed
+  tests/test_template.py: 48 passed
+  tests/test_update.py: 69 passed
   tests/test_validate.py: 93 passed
 
 ---
