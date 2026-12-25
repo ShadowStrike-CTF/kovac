@@ -102,6 +102,8 @@ class LeftStep:
     commands: tuple[str, ...]
     must_show: str
     gate: str
+    #: True when the step itself makes something public: a repository, a push or a tag.
+    public: bool = False
 
 
 @dataclass
@@ -138,6 +140,15 @@ def render(guide: Handover) -> str:
         f"kovac {guide.kovac_version} · {guide.when.shown}",
         "Internal only. Never commit this file.",
         "",
+    ]
+    if any(step.public for step in guide.left):
+        out += [
+            "## Before anything public",
+            "Get the approval your brand rules need before the first public step. "
+            "Creating the GitHub repository already counts as public.",
+            "",
+        ]
+    out += [
         "## Done and verified",
         "| Step | Evidence |",
         "|---|---|",
@@ -275,3 +286,93 @@ def steps_for(keys: Iterable[str], *, shell: str, slug: str, version: str, stub:
                 "The 404 screenshot is saved.",
             ))
     return steps
+
+
+@dataclass(frozen=True)
+class PublicSteps:
+    """The steps from an empty GitHub account to a release on PyPI, for one stub version.
+
+    ``new`` and ``update`` share them. Each guide says which steps are left and gives
+    the parts that differ; ``in_order`` puts them in the order of ``kovac list``.
+    """
+
+    slug: str
+    org: str
+    repo: str
+    version: str
+    shell: str
+
+    @property
+    def github_url(self) -> str:
+        return f"https://github.com/{self.org}/{self.repo}"
+
+    def repository(self, why: str) -> LeftStep:
+        return LeftStep(
+            "Create the GitHub repository",
+            why,
+            (f"# In a browser: https://github.com/new → Owner {self.org} · Name {self.repo} · Public · nothing added",),
+            f"{self.github_url} with the empty-repository quick setup page",
+            "The repository exists and is empty.",
+            public=True,
+        )
+
+    def environment(self) -> LeftStep:
+        return LeftStep(
+            'Create the "pypi" environment',
+            "The publish workflow runs in this environment.",
+            (f"# Open {self.github_url}/settings/environments and add an environment named pypi",),
+            "an environment named pypi",
+            "The environment exists.",
+        )
+
+    def publisher(self) -> LeftStep:
+        return LeftStep(
+            "Add the pending publisher on PyPI",
+            "The tag only publishes if PyPI trusts this repository's workflow.",
+            ("# Open https://pypi.org/manage/account/publishing/ and add a pending publisher for GitHub:",
+             f"# PyPI Project Name: {self.slug}",
+             f"# Owner: {self.org}",
+             f"# Repository name: {self.repo}",
+             "# Workflow name: publish.yml",
+             "# Environment name: pypi"),
+            f"the pending publisher for {self.slug} in the Publishing list",
+            "The pending publisher is listed.",
+        )
+
+    def tag(self, title: str, commands: tuple[str, ...], must_show: str) -> LeftStep:
+        return LeftStep(
+            title,
+            f"Pushing the tag publishes {self.slug} {self.version} to PyPI. This is final: the version can never be "
+            "used again and its public text cannot be edited.",
+            commands,
+            must_show,
+            f"https://pypi.org/project/{self.slug}/{self.version}/ exists.",
+            public=True,
+        )
+
+    def release_check(self) -> LeftStep:
+        return LeftStep(
+            "Check the release from outside the repository",
+            "Downloads what PyPI serves, not the local files.",
+            (temp_dir_command(self.shell),
+             f"python -m pip download {self.slug}=={self.version} --no-deps -d {self.slug}_check"),
+            f"`Successfully downloaded {self.slug}`",
+            "The download worked.",
+        )
+
+    def in_order(
+        self, *, repository: LeftStep | None = None, environment: LeftStep | None = None,
+        push: LeftStep | None = None, name_check: LeftStep | None = None,
+        publisher: LeftStep | None = None, tag: LeftStep | None = None,
+    ) -> list[LeftStep]:
+        """The steps that are left, in the one order both guides use, then the release check."""
+        steps = (repository, environment, push, name_check, publisher, tag, self.release_check())
+        return [step for step in steps if step is not None]
+
+    def failed_publish_stop(self) -> str:
+        """The stop condition for a publish run that fails after the tag was pushed."""
+        return (
+            "The publish run fails → do not move, delete or push the tag again. Read the error at "
+            f"{self.github_url}/actions, fix the setting and re-run the failed job. "
+            "If the fix needs a new commit, or PyPI already shows a file for this version, stop."
+        )

@@ -134,8 +134,8 @@ def test_hg01_prepare_run_end_to_end(env):
     assert order == sorted(order)
     titles = [line.split(". ", 1)[1] for line in text.split("\n") if line.startswith("### ")]
     assert titles == [
-        "Create the GitHub repository", "Push the initial commit", "Check the name on PyPI",
-        "Add the pending publisher on PyPI", 'Create the "pypi" environment', "Tag v0.0.1 to publish",
+        "Create the GitHub repository", 'Create the "pypi" environment', "Push the initial commit",
+        "Check the name on PyPI", "Add the pending publisher on PyPI", "Tag v0.0.1 to publish",
         "Check the release from outside the repository",
     ]
     assert "It must show 404 Not Found. Screenshot it. If it shows a project, stop." in text
@@ -678,8 +678,8 @@ def _guide_titles(env) -> list[str]:
 
 
 REMOTE_TITLES = [
-    "Create the GitHub repository", "Push the initial commit", "Add the pending publisher on PyPI",
-    'Create the "pypi" environment', "Tag v0.0.1 to publish", "Check the release from outside the repository",
+    "Create the GitHub repository", 'Create the "pypi" environment', "Push the initial commit",
+    "Add the pending publisher on PyPI", "Tag v0.0.1 to publish", "Check the release from outside the repository",
 ]
 
 
@@ -703,7 +703,7 @@ def test_guide_keeps_the_name_step_before_the_publisher_when_not_forced(env):
     code, _, err, _ = run(FLAGS, env, answers=[True], sdist_builder=no_builder)
     assert code == 0, err
     assert _guide_titles(env) == [
-        "Build and list the sdist", *REMOTE_TITLES[:2], "Check the name on PyPI", *REMOTE_TITLES[2:],
+        "Build and list the sdist", *REMOTE_TITLES[:3], "Check the name on PyPI", *REMOTE_TITLES[3:],
     ]
 
 

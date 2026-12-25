@@ -89,6 +89,23 @@ def test_hg_layout_exact():
     ])
 
 
+@pytest.mark.parametrize("public", [False, True])
+def test_the_approval_box_shows_only_while_a_public_step_is_left(public):
+    step = LeftStep("Push", "Publishes it.", ("git push",), "`main -> main`", "Pushed.", public=public)
+    text = handover.render(_guide(left=[step]))
+    box = (
+        "Internal only. Never commit this file.\n"
+        "\n"
+        "## Before anything public\n"
+        "Get the approval your brand rules need before the first public step. "
+        "Creating the GitHub repository already counts as public.\n"
+        "\n"
+        "## Done and verified\n"
+    )
+    assert (box in text) is public
+    assert text.count("## Before anything public") == int(public)
+
+
 def test_hg_table_cells_are_escaped():
     text = handover.render(_guide(done=[Done("A | B", "x\ny")]))
     assert "| A \\| B | x y |" in text

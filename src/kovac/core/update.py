@@ -21,7 +21,7 @@ from typing import Any
 from kovac import __version__
 from kovac.core import handover, report, validate
 from kovac.core.errors import ExitCode, KovacError, error
-from kovac.core.handover import Done, Handover, LeftStep, LocalTime
+from kovac.core.handover import Done, Handover, LeftStep, LocalTime, PublicSteps
 from kovac.core.models import HistoryEntry, PublicText, RunStatus, StubRecord
 from kovac.core.new import _secrets, commit_message
 from kovac.core.runstate import RunJournal
@@ -599,64 +599,50 @@ class UpdateRun:
         ]
         left: list[LeftStep] = []
         path = q(str(self.stub))
+        public = PublicSteps(slug=spec_slug, org=self.record.github_org, repo=self.record.repo,
+                             version=self.new.version, shell=shell)
         if failure is not None:
             left.append(LeftStep("Fix the error, then resume", f"The run stopped with: {failure.message}",
                                  (flow.resume_command(),), "the remaining steps marked ✔ or ↷",
                                  "The resumed run ends without a `kovac: error:` line."))
         else:
-            org, repo = self.record.github_org, self.record.repo
             no_origin = self.ctx.git.remote_url(self.stub) is None
             left += handover.steps_for(self.pending(flow), shell=shell, slug=spec_slug, version=self.new.version,
                                        stub=self.stub)
+            repository = environment = push = version_check = publisher = tag = None
             if no_origin:
-                left.append(LeftStep(
-                    "Create the GitHub repository",
-                    f"This stub was never pushed: a public, empty repository {org}/{repo} is needed first "
-                    "(no README, licence or .gitignore).",
-                    (f"# In a browser: https://github.com/new → Owner {org} · Name {repo} · Public · nothing added",),
-                    f"https://github.com/{org}/{repo} with the empty-repository quick setup page",
-                    "The repository exists and is empty."))
+                repository = public.repository(
+                    f"This stub was never pushed: a public, empty repository {public.org}/{public.repo} is needed first "
+                    "(no README, licence or .gitignore).")
             if flow.marks().get("push") not in (Mark.DONE, Mark.SKIPPED):
                 commands = (f"cd {path}", "git push origin main")
                 if no_origin:
-                    commands = (f"cd {path}", f"git remote add origin https://github.com/{org}/{repo}.git",
+                    commands = (f"cd {path}", f"git remote add origin {public.github_url}.git",
                                 "git push -u origin main")
-                left.append(LeftStep("Push the commits", "Publishes the stub's commits, this update included, to main.",
-                                     commands, "`main -> main`", "GitHub shows the update commit on main."))
+                push = LeftStep("Push the commits", "Publishes the stub's commits, this update included, to main.",
+                                commands, "`main -> main`", "GitHub shows the update commit on main.", public=True)
             if not self.tag_pushed(flow):
-                left.append(LeftStep(
+                if "pypi_environment" in self.record.pending:
+                    environment = public.environment()
+                version_check = LeftStep(
                     "Check the new version is free on PyPI",
                     f"Open https://pypi.org/project/{spec_slug}/{self.new.version}/. It must show 404 Not Found. If it shows a release, stop.",
                     (f"# In a browser: https://pypi.org/project/{spec_slug}/{self.new.version}/",),
-                    "404 Not Found", "The 404 is seen."))
+                    "404 Not Found", "The 404 is seen.")
                 if "trusted_publisher" in self.record.pending:
-                    left.append(LeftStep(
-                        "Add the pending publisher on PyPI",
-                        "The tag only publishes if PyPI trusts this repository's workflow.",
-                        ("# PyPI → Your account → Publishing → Add a pending publisher",
-                         f"# Project {spec_slug} · Owner {org} · Repository {repo} · Workflow publish.yml · Environment pypi"),
-                        f"the pending publisher for {spec_slug} in the Publishing list", "The pending publisher is listed."))
-                if "pypi_environment" in self.record.pending:
-                    left.append(LeftStep(
-                        'Create the "pypi" environment', "The publish workflow runs in this environment.",
-                        (f"# GitHub → {org}/{repo} → Settings → Environments → New environment → pypi",),
-                        "an environment named pypi", "The environment exists."))
+                    publisher = public.publisher()
                 commands = (f"cd {path}", f"git push origin {self.tag}")
                 if self.opts.no_tag:
                     commands = (f"cd {path}", f"git -c tag.gpgSign=false tag {self.tag}", f"git push origin {self.tag}")
-                left.append(LeftStep(f"Push tag {self.tag} to publish",
-                                     f"Pushing the tag publishes {spec_slug} {self.new.version} to PyPI.",
-                                     commands, f"`* [new tag] {self.tag} -> {self.tag}`, then a green publish run",
-                                     f"https://pypi.org/project/{spec_slug}/{self.new.version}/ exists."))
-            left.append(LeftStep(
-                "Check the release from outside the repository", "Downloads what PyPI serves, not the local files.",
-                (handover.temp_dir_command(shell),
-                 f"python -m pip download {spec_slug}=={self.new.version} --no-deps -d {spec_slug}_check"),
-                f"`Successfully downloaded {spec_slug}`", "The download worked."))
+                tag = public.tag(f"Push tag {self.tag} to publish", commands,
+                                 f"`* [new tag] {self.tag} -> {self.tag}`, then a green publish run")
+            left += public.in_order(repository=repository, environment=environment, push=push,
+                                    name_check=version_check, publisher=publisher, tag=tag)
         stops = [
             "A SHA-256 in the Files table does not match the file on disk → stop and report it.",
             f"https://pypi.org/project/{spec_slug}/{self.new.version}/ already shows a release → stop; PyPI never takes a version twice.",
             "A push is rejected → stop; never force-push.",
+            public.failed_publish_stop(),
             "Any `kovac: error:` line → stop and report it with this guide.",
         ]
         report_back = (

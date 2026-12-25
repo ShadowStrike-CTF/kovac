@@ -25,7 +25,7 @@ from kovac.core import handover, validate
 from kovac.core.errors import ERROR_CLASSES, ExitCode, KovacError, error
 from kovac.core.git import read_stub_marker, write_stub_marker
 from kovac.core.github import GitHubClient, clone_url
-from kovac.core.handover import Done, Handover, LeftStep
+from kovac.core.handover import Done, Handover, LeftStep, PublicSteps
 from kovac.core.models import (
     GitHubState,
     GitHubStatus,
@@ -706,6 +706,7 @@ class NewRun:
             "A SHA-256 in the Files table does not match the file on disk → stop and report it.",
             f"https://pypi.org/project/{spec.slug}/ shows a project → stop; the name is not free.",
             "A push is rejected → stop; never force-push.",
+            self._public_steps(shell).failed_publish_stop(),
             "Any `kovac: error:` line → stop and report it with this guide.",
         ]
         commit = (data.get("commit") or {}).get("commit")
@@ -796,60 +797,38 @@ class NewRun:
             steps += shared(["pypi_name_check"])
         if not (data.get("sdist") or {}).get("ran", True):
             steps += shared(["sdist_check"])
-        github_url = f"https://github.com/{spec.org}/{spec.repo}"
+        public = self._public_steps(shell)
+        repository = environment = push = name_check = publisher = tag = None
         if marks.get("create_repo") not in (Mark.DONE, Mark.SKIPPED):
-            steps.append(LeftStep(
-                "Create the GitHub repository",
-                f"GitHub first: a public, empty repository {spec.org}/{spec.repo} (no README, licence or .gitignore).",
-                (f"# In a browser: https://github.com/new → Owner {spec.org} · Name {spec.repo} · Public · nothing added",),
-                f"{github_url} with the empty-repository quick setup page",
-                "The repository exists and is empty.",
-            ))
+            repository = public.repository(
+                f"GitHub first: a public, empty repository {spec.org}/{spec.repo} (no README, licence or .gitignore).")
+        if not (data.get("environment") or {}).get("created", False):
+            environment = public.environment()
         if marks.get("push") not in (Mark.DONE, Mark.SKIPPED):
             commit = (data.get("commit") or {}).get("commit", "the initial commit")
-            steps.append(LeftStep(
+            push = LeftStep(
                 "Push the initial commit",
                 f"Publishes commit {commit} to main.",
                 (f"cd {path}", f"git remote add origin {clone_url(spec.org, spec.repo)}", "git push -u origin main"),
                 "`main -> main` and `branch 'main' set up to track 'origin/main'`",
-                f"{github_url} shows the six stub files at commit {commit}.",
-            ))
+                f"{public.github_url} shows the six stub files at commit {commit}.",
+                public=True,
+            )
         if tag_left:
             if not name_first:
-                steps += shared(["pypi_name_check"])
-            steps.append(LeftStep(
-                "Add the pending publisher on PyPI",
-                "The tag only publishes if PyPI trusts this repository's workflow.",
-                ("# PyPI → Your account → Publishing → Add a pending publisher",
-                 f"# Project {spec.slug} · Owner {spec.org} · Repository {spec.repo} · Workflow publish.yml · Environment pypi"),
-                f"the pending publisher for {spec.slug} in the Publishing list",
-                "The pending publisher is listed.",
-            ))
-        if not (data.get("environment") or {}).get("created", False):
-            steps.append(LeftStep(
-                'Create the "pypi" environment',
-                "The publish workflow runs in this environment.",
-                (f"# GitHub → {spec.org}/{spec.repo} → Settings → Environments → New environment → pypi",),
-                "an environment named pypi",
-                "The environment exists.",
-            ))
-        if tag_left:
-            steps.append(LeftStep(
+                [name_check] = shared(["pypi_name_check"])
+            publisher = public.publisher()
+            tag = public.tag(
                 f"Tag {self.tag} to publish",
-                f"Pushing the tag starts the publish workflow for {spec.slug} {self.version}.",
                 (f"cd {path}", f"git -c tag.gpgSign=false tag {self.tag}", f"git push origin {self.tag}"),
                 f"`* [new tag] {self.tag} -> {self.tag}`, then a green publish run in GitHub Actions",
-                f"https://pypi.org/project/{spec.slug}/{self.version}/ exists.",
-            ))
-        steps.append(LeftStep(
-            "Check the release from outside the repository",
-            "Downloads what PyPI serves, not the local files.",
-            (handover.temp_dir_command(shell),
-             f"python -m pip download {spec.slug}=={self.version} --no-deps -d {spec.slug}_check"),
-            f"`Successfully downloaded {spec.slug}`",
-            "The download worked.",
-        ))
-        return steps
+            )
+        return steps + public.in_order(repository=repository, environment=environment, push=push,
+                                       name_check=name_check, publisher=publisher, tag=tag)
+
+    def _public_steps(self, shell: str) -> PublicSteps:
+        spec = self.spec
+        return PublicSteps(slug=spec.slug, org=spec.org, repo=spec.repo, version=self.version, shell=shell)
 
     # --- the final checklist -----------------------------------------------------------
 

@@ -581,8 +581,8 @@ def test_never_pushed_stub_guide_starts_with_the_repository(env):
     guide = handover_files(env, "exampletool.update.*.md")[-1].read_text(encoding="utf-8")
     titles = [line.split(". ", 1)[1] for line in guide.split("\n") if line.startswith("### ")]
     assert titles == [
-        "Create the GitHub repository", "Push the commits", "Check the new version is free on PyPI",
-        "Add the pending publisher on PyPI", 'Create the "pypi" environment', "Push tag v0.0.2 to publish",
+        "Create the GitHub repository", 'Create the "pypi" environment', "Push the commits",
+        "Check the new version is free on PyPI", "Add the pending publisher on PyPI", "Push tag v0.0.2 to publish",
         "Check the release from outside the repository",
     ]
     assert "git remote add origin https://github.com/ShadowStrike-CTF/exampletool.git\ngit push -u origin main" in guide
@@ -608,8 +608,9 @@ def test_guide_explains_the_carried_sdist_and_name_steps_first(env):
     _set_pending(env, "pypi_name_check", "pypi_name_choice", "sdist_check")
     guide = _update_guide(env)
     titles = _titles(guide)
-    assert titles[:4] == [
-        "Check the name on PyPI", "Build and list the sdist", "Create the GitHub repository", "Push the commits",
+    assert titles[:5] == [
+        "Check the name on PyPI", "Build and list the sdist", "Create the GitHub repository",
+        'Create the "pypi" environment', "Push the commits",
     ]
     assert titles.count("Check the name on PyPI") == 1
     assert "Open https://pypi.org/project/exampletool/. It must show 404 Not Found. Screenshot it. If it shows a project, stop." in guide
