@@ -21,9 +21,10 @@ from typing import Any
 from kovac import __version__
 from kovac.core import handover, report, validate
 from kovac.core.errors import ExitCode, KovacError, error
+from kovac.core.git import short_id
 from kovac.core.handover import Done, Handover, LeftStep, LocalTime, PublicSteps
 from kovac.core.models import HistoryEntry, PublicText, RunStatus, StubRecord
-from kovac.core.new import _secrets, commit_message
+from kovac.core.new import _secrets, commit_message, pending_words
 from kovac.core.runstate import RunJournal
 from kovac.core.stubfile import LineChange, StubFiles, StubValues
 from kovac.core.workflow import Context, Mark, Step, Workflow
@@ -686,7 +687,7 @@ class UpdateRun:
             first = f"kovac — {slug} updated: {changed}; tag {self.tag} not pushed"
         else:
             tag = "no tag (--no-tag)" if self.opts.no_tag else f"tag {self.tag} made locally"
-            first = f"kovac — {slug} updated locally: {changed}; commit {commit}, {tag}; nothing pushed"
+            first = f"kovac — {slug} updated locally: {changed}; commit {short_id(commit)}, {tag}; nothing pushed"
         source = f" ({self.stub_source})" if self.stub_source else ""
         return [first, f"  Version:  {self.old.version} → {self.new.version}", f"  Local:    {self.stub}{source}",
                 f"  Registry: {self.ctx.registry.path} updated"]
@@ -700,6 +701,9 @@ class UpdateRun:
             outcome.lines = self.final_lines(status)
             if report_path is not None:
                 outcome.lines.append(f"  Report:   {report_path}")
+            pending = self.pending(self.flow)
+            if pending:
+                outcome.lines.append(f"  Pending:  {pending_words(pending)}")
         else:
             outcome.progress = self.flow.progress_lines()
         guide = self._guide(status, failure, report_path)

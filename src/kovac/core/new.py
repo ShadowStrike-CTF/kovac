@@ -23,7 +23,7 @@ from typing import Any
 from kovac import __version__
 from kovac.core import handover, validate
 from kovac.core.errors import ERROR_CLASSES, ExitCode, KovacError, error
-from kovac.core.git import read_stub_marker, write_stub_marker
+from kovac.core.git import read_stub_marker, short_id, write_stub_marker
 from kovac.core.github import GitHubClient, clone_url
 from kovac.core.handover import Done, Handover, LeftStep, PublicSteps
 from kovac.core.models import (
@@ -442,10 +442,15 @@ class NewRun:
                     # A dry run leaves no run to resume.
                     failure.hint = PYPI_UNKNOWN_DRY_RUN_HINT
                 raise failure
-            self.ctx.reporter.warning(
-                f'Continuing although PyPI reports "{slug}" as {status.state.value.split("_")[0]} '
-                "(--force). Publishing will fail unless you own this project."
-            )
+            if status.state == PyPIState.UNKNOWN:
+                self.ctx.reporter.warning(
+                    f'Continuing without a check (--force): PyPI could not be reached, so "{slug}" may be taken.'
+                )
+            else:
+                self.ctx.reporter.warning(
+                    f'Continuing although PyPI reports "{slug}" as {status.state.value.split("_")[0]} '
+                    "(--force). Publishing will fail unless you own this project."
+                )
         url = PYPI_JSON_URL.format(slug=slug)
         data = {"evidence": f"GET {url} → {pypi_text(status)}"}
         if status.state != PyPIState.AVAILABLE_UNCONFIRMED:
@@ -848,7 +853,7 @@ class NewRun:
             return [
                 f"kovac — scaffold PREPARED: {spec.display_name} (pending: {pending})",
                 f"  Local:    {self.target}",
-                f"  Commit:   {commit}",
+                f"  Commit:   {short_id(commit)}",
                 f"  GitHub:   not created in a prepare run ({github_url})",
                 f"  PyPI:     {spec.slug} (not published; the handover guide lists the steps)",
                 rules_line,

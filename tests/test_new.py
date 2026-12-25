@@ -557,11 +557,17 @@ def test_pypi_unknown_in_a_dry_run_keeps_the_plain_hint(env):
     assert not (Path(env["KOVAC_HOME"]) / "runs" / "exampletool.new.json").exists()
 
 
+UNREACHED_WARNING = (
+    "kovac: warning: Continuing without a check (--force): PyPI could not be reached, "
+    'so "exampletool" may be taken.'
+)
+
+
 def test_resume_with_force_goes_past_an_unknown_pypi_answer(env):
     assert run(FLAGS, env, _pypi_down(), answers=[True])[0] == 7
     code, out, err, _ = run(["new", "exampletool", "--resume", "--force"], env, _pypi_down())
     assert code == 0, err
-    assert 'kovac: warning: Continuing although PyPI reports "exampletool" as unknown (--force).' in err
+    assert UNREACHED_WARNING in err.split("\n")
     assert (stub_dir(env) / ".git").is_dir()
     assert Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool") is not None
 
@@ -616,7 +622,7 @@ def test_forced_unknown_pypi_answer_is_shown_as_not_run(env):
     assert code == 0, err
     assert UNKNOWN_NOT_RUN in out.split("\n")
     assert "✔ PyPI check" not in out
-    assert 'kovac: warning: Continuing although PyPI reports "exampletool" as unknown (--force).' in err
+    assert UNREACHED_WARNING in err.split("\n")
     [guide] = guides(env)
     text = guide.read_text(encoding="utf-8")
     assert "- PyPI check — not run: PyPI could not be reached; --force\n" in text

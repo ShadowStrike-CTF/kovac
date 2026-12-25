@@ -13,11 +13,11 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from kovac.core.errors import KovacError
+from kovac.core.git import short_id
 from kovac.core.inventory import read_only_git
 
 #: Variables that would make git answer for a repository other than this one.
 OTHER_REPOSITORY = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR")
-SHORT = 7
 
 
 def running_lines(
@@ -42,4 +42,4 @@ def _copy(package: Path, env: Mapping[str, str], observer: Callable[[str], None]
         return ""
     if not commit:
         return ""
-    return f" (working copy, commit {commit[:SHORT]}{', with local changes' if changed else ''})"
+    return f" (working copy, commit {short_id(commit)}{', with local changes' if changed else ''})"
