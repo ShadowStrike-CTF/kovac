@@ -174,8 +174,9 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     done = commands.add_parser("done", help=done_help, description=done_help)
     _add_global_options(done, top_level=False)
     done.add_argument("slug", metavar="SLUG", help="The stub whose step you did.")
-    done.add_argument("step", metavar="STEP",
-                      help='The step\'s short name, shown in brackets by "kovac list SLUG".')
+    done.add_argument("steps", metavar="STEP", nargs="+",
+                      help='The step\'s short name, shown in brackets by "kovac list SLUG". '
+                           "Give several to be asked about each.")
     # Accepted, as on the other commands, but it never answers this question, so the help leaves it out.
     done.add_argument("-y", "--yes", action="store_true", help=argparse.SUPPRESS)
 
@@ -526,8 +527,8 @@ def _cmd_done(args, term: Terminal, env, extras: dict) -> int:
         at_terminal = prompter.at_terminal()
     clock = extras.get("clock") or utc_now
     # --yes is not passed on: only the person's own answer counts.
-    term.line(run_done(args.slug, args.step, Registry.at_home(config.home), prompter,
-                       at_terminal=at_terminal, now=iso_utc(clock())))
+    run_done(args.slug, args.steps, Registry.at_home(config.home), prompter, term.line,
+             at_terminal=at_terminal, now=iso_utc(clock()))
     return ExitCode.OK
 
 

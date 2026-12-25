@@ -177,6 +177,77 @@ def test_done_refuses_a_real_pipe(env, flags):
     assert registry(env).path.read_bytes() == before
 
 
+# --- several steps in one go -----------------------------------------------------------
+
+def _recorded(words: str) -> str:
+    return f"Recorded: {words} (exampletool), confirmed by you on {date_shown(LATER.isoformat())}.\n"
+
+
+def test_two_steps_are_asked_one_by_one_and_both_recorded(env):
+    make_stub(env)
+    before = entry(env)
+    code, out, err = done(["exampletool", "push", "github_repo"], env, Terminal("y\ny\n"))
+    assert (code, err) == (0, "")
+    assert out.split("\n", 1)[1] == (  # in the order typed, each recorded before the next is asked
+        SENTENCES["push"] + _recorded("push to GitHub")
+        + SENTENCES["github_repo"] + _recorded("create the GitHub repository")
+    )
+    after = entry(env)
+    assert after["confirmed_by_hand"] == [
+        {"step": "push", "on": "2026-12-03T01:07:03Z"}, {"step": "github_repo", "on": "2026-12-03T01:07:03Z"},
+    ]
+    assert after["pending"] == [key for key in before["pending"] if key not in ("push", "github_repo")]
+
+
+def test_a_no_stops_and_keeps_the_steps_already_answered(env):
+    make_stub(env)
+    before = entry(env)["pending"]
+    code, out, err = done(["exampletool", "github_repo", "push", "tag"], env, Terminal("y\nn\ny\n"))
+    assert (code, err) == (130, ABORTED)
+    assert out.endswith(_recorded("create the GitHub repository") + SENTENCES["push"])
+    assert [item["step"] for item in entry(env)["confirmed_by_hand"]] == ["github_repo"]
+    assert entry(env)["pending"] == [key for key in before if key != "github_repo"]
+
+
+@pytest.mark.parametrize("steps", [["nosuchstep", "push", "tag"], ["push", "nosuchstep", "tag"],
+                                   ["push", "tag", "nosuchstep"]], ids=["first", "middle", "last"])
+def test_one_wrong_name_among_three_asks_nothing(env, steps):
+    make_stub(env)
+    set_pending(env, "push", "tag")
+    before = registry(env).path.read_bytes()
+    code, out, err = done(["exampletool", *steps], env, Terminal("y\ny\ny\n"))
+    assert code == 3 and "Did you" not in out
+    assert err == (
+        'kovac: error: exampletool has no pending step "nosuchstep".\n'
+        "  push: push to GitHub\n"
+        "  tag: push the tag\n"
+    )
+    assert registry(env).path.read_bytes() == before
+
+
+def test_the_same_step_twice_is_asked_once(env):
+    make_stub(env)
+    code, out, err = done(["exampletool", "push", "push"], env, Terminal("y\n"))
+    assert (code, err) == (0, "")
+    assert out.count("Did you") == 1 and out.count("Recorded:") == 1
+    assert [item["step"] for item in entry(env)["confirmed_by_hand"]] == ["push"]
+
+
+def test_several_steps_without_a_terminal_ask_nothing(env):
+    make_stub(env)
+    before = registry(env).path.read_bytes()
+    code, out, err = done(["exampletool", "push", "tag"], env, io.StringIO("y\ny\n"))
+    assert (code, err) == (130, NO_TERMINAL) and "Did you" not in out
+    assert registry(env).path.read_bytes() == before
+
+
+def test_done_help_says_that_several_steps_are_taken(env):
+    out = io.StringIO()
+    assert main(["done", "--help"], env=env, http=FakeHttp(), out=out, err=io.StringIO()) == 0
+    shown = " ".join(out.getvalue().split())
+    assert ' shown in brackets by "kovac list SLUG". Give several to be asked about each.' in shown
+
+
 # --- the short names --------------------------------------------------------------------
 
 def test_list_shows_each_steps_short_name(env):
