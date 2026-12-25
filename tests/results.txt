@@ -2,136 +2,142 @@ kovac test results
 ==================
 
 [python 3.11.18]
-run at (UTC): 2026-12-25T16:06:47+00:00
+run at (UTC): 2026-12-25T22:20:26+00:00
 python 3.11.18 · pytest 9.1.1 · Linux x86_64
 pytest in results_2026-12-01.txt: 9.2.0 (3.11, 3.12 and 3.13); this run: 9.1.1
 live: KOVAC_LIVE not set (live checks skipped)
 bundled zip sha256: 3ea6d20a2d7cb0a15dbd21a376223aa13bb90759165fd5ae5115653995c908e2
 brand_rules.toml sha256: ef850db0e0186b7e7d3e31dcb1ee1491ac25844b9e96974a7706b10d703494f2
 pytest exit status: 0
-totals: 991 passed, 10 skipped
+totals: 1321 passed, 10 skipped
 by file:
-  tests/test_adopt.py: 44 passed
+  tests/test_adopt.py: 56 passed
   tests/test_cli.py: 74 passed
   tests/test_config.py: 25 passed
   tests/test_core_purity.py: 1 passed
-  tests/test_done.py: 53 passed
-  tests/test_errors.py: 66 passed
+  tests/test_done.py: 61 passed
+  tests/test_errors.py: 75 passed
   tests/test_first_run.py: 11 passed
   tests/test_git.py: 32 passed
   tests/test_github.py: 36 passed
   tests/test_guides.py: 20 passed
   tests/test_handover.py: 23 passed
-  tests/test_http.py: 9 passed
+  tests/test_http.py: 12 passed
   tests/test_inventory.py: 48 passed
   tests/test_last_screens.py: 5 passed
   tests/test_live.py: 2 skipped
   tests/test_live_github.py: 8 skipped
   tests/test_markers.py: 25 passed
-  tests/test_new.py: 98 passed
+  tests/test_new.py: 100 passed
   tests/test_package.py: 2 passed
   tests/test_public_steps.py: 11 passed
   tests/test_pypi.py: 8 passed
   tests/test_record_text.py: 19 passed
-  tests/test_registry.py: 30 passed
+  tests/test_registry.py: 36 passed
   tests/test_report.py: 7 passed
   tests/test_results_file.py: 3 passed
   tests/test_rules.py: 63 passed
   tests/test_running.py: 11 passed
   tests/test_runstate.py: 28 passed
   tests/test_sdist.py: 16 passed
+  tests/test_setup.py: 43 passed
   tests/test_stubfile.py: 13 passed
   tests/test_template.py: 48 passed
-  tests/test_update.py: 69 passed
+  tests/test_update.py: 77 passed
   tests/test_validate.py: 93 passed
+  tests/test_verify.py: 239 passed
 
 [python 3.12.3]
-run at (UTC): 2026-12-25T16:07:33+00:00
+run at (UTC): 2026-12-25T22:21:31+00:00
 python 3.12.3 · pytest 9.1.1 · Linux x86_64
 pytest in results_2026-12-01.txt: 9.2.0 (3.11, 3.12 and 3.13); this run: 9.1.1
 live: KOVAC_LIVE not set (live checks skipped)
 bundled zip sha256: 3ea6d20a2d7cb0a15dbd21a376223aa13bb90759165fd5ae5115653995c908e2
 brand_rules.toml sha256: ef850db0e0186b7e7d3e31dcb1ee1491ac25844b9e96974a7706b10d703494f2
 pytest exit status: 0
-totals: 991 passed, 10 skipped
+totals: 1321 passed, 10 skipped
 by file:
-  tests/test_adopt.py: 44 passed
+  tests/test_adopt.py: 56 passed
   tests/test_cli.py: 74 passed
   tests/test_config.py: 25 passed
   tests/test_core_purity.py: 1 passed
-  tests/test_done.py: 53 passed
-  tests/test_errors.py: 66 passed
+  tests/test_done.py: 61 passed
+  tests/test_errors.py: 75 passed
   tests/test_first_run.py: 11 passed
   tests/test_git.py: 32 passed
   tests/test_github.py: 36 passed
   tests/test_guides.py: 20 passed
   tests/test_handover.py: 23 passed
-  tests/test_http.py: 9 passed
+  tests/test_http.py: 12 passed
   tests/test_inventory.py: 48 passed
   tests/test_last_screens.py: 5 passed
   tests/test_live.py: 2 skipped
   tests/test_live_github.py: 8 skipped
   tests/test_markers.py: 25 passed
-  tests/test_new.py: 98 passed
+  tests/test_new.py: 100 passed
   tests/test_package.py: 2 passed
   tests/test_public_steps.py: 11 passed
   tests/test_pypi.py: 8 passed
   tests/test_record_text.py: 19 passed
-  tests/test_registry.py: 30 passed
+  tests/test_registry.py: 36 passed
   tests/test_report.py: 7 passed
   tests/test_results_file.py: 3 passed
   tests/test_rules.py: 63 passed
   tests/test_running.py: 11 passed
   tests/test_runstate.py: 28 passed
   tests/test_sdist.py: 16 passed
+  tests/test_setup.py: 43 passed
   tests/test_stubfile.py: 13 passed
   tests/test_template.py: 48 passed
-  tests/test_update.py: 69 passed
+  tests/test_update.py: 77 passed
   tests/test_validate.py: 93 passed
+  tests/test_verify.py: 239 passed
 
 [python 3.13.18]
-run at (UTC): 2026-12-25T16:08:13+00:00
+run at (UTC): 2026-12-25T22:22:32+00:00
 python 3.13.18 · pytest 9.1.1 · Linux x86_64
 pytest in results_2026-12-01.txt: 9.2.0 (3.11, 3.12 and 3.13); this run: 9.1.1
 live: KOVAC_LIVE not set (live checks skipped)
 bundled zip sha256: 3ea6d20a2d7cb0a15dbd21a376223aa13bb90759165fd5ae5115653995c908e2
 brand_rules.toml sha256: ef850db0e0186b7e7d3e31dcb1ee1491ac25844b9e96974a7706b10d703494f2
 pytest exit status: 0
-totals: 991 passed, 10 skipped
+totals: 1321 passed, 10 skipped
 by file:
-  tests/test_adopt.py: 44 passed
+  tests/test_adopt.py: 56 passed
   tests/test_cli.py: 74 passed
   tests/test_config.py: 25 passed
   tests/test_core_purity.py: 1 passed
-  tests/test_done.py: 53 passed
-  tests/test_errors.py: 66 passed
+  tests/test_done.py: 61 passed
+  tests/test_errors.py: 75 passed
   tests/test_first_run.py: 11 passed
   tests/test_git.py: 32 passed
   tests/test_github.py: 36 passed
   tests/test_guides.py: 20 passed
   tests/test_handover.py: 23 passed
-  tests/test_http.py: 9 passed
+  tests/test_http.py: 12 passed
   tests/test_inventory.py: 48 passed
   tests/test_last_screens.py: 5 passed
   tests/test_live.py: 2 skipped
   tests/test_live_github.py: 8 skipped
   tests/test_markers.py: 25 passed
-  tests/test_new.py: 98 passed
+  tests/test_new.py: 100 passed
   tests/test_package.py: 2 passed
   tests/test_public_steps.py: 11 passed
   tests/test_pypi.py: 8 passed
   tests/test_record_text.py: 19 passed
-  tests/test_registry.py: 30 passed
+  tests/test_registry.py: 36 passed
   tests/test_report.py: 7 passed
   tests/test_results_file.py: 3 passed
   tests/test_rules.py: 63 passed
   tests/test_running.py: 11 passed
   tests/test_runstate.py: 28 passed
   tests/test_sdist.py: 16 passed
+  tests/test_setup.py: 43 passed
   tests/test_stubfile.py: 13 passed
   tests/test_template.py: 48 passed
-  tests/test_update.py: 69 passed
+  tests/test_update.py: 77 passed
   tests/test_validate.py: 93 passed
+  tests/test_verify.py: 239 passed
 
 ---
 © 2026 Strategos Pty Ltd. All rights reserved.
