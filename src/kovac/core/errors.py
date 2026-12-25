@@ -299,6 +299,7 @@ MESSAGES: dict[str, MessageSpec] = {
         "comment), then re-run. kovac cannot tell you the strings; get them from whoever keeps "
         "your brand rules.",
     ),
+    "setup_write": MessageSpec(ExitCode.CONFIG, "Could not write {path}: {reason}."),
     "layout_unrecognised": MessageSpec(
         ExitCode.STUB_LAYOUT,
         "Cannot find {field} in {file} (expected exactly one line like: {pattern_example}).",
