@@ -22,20 +22,22 @@ from fakes import MADE_UP_MARKER, made_up_markers
 
 MARKERS = made_up_markers()
 
-ZIP_PATH = Path(__file__).resolve().parent.parent / "src" / "kovac" / "templates" / "stub_template_v1_0_15.zip"
+ZIP_PATH = Path(__file__).resolve().parent.parent / "src" / "kovac" / "templates" / "stub_template_v1_0_16.zip"
 
 # SHA-256 of each file inside the canonical template zip.
 MEMBER_SHA256 = {
-    ".github/workflows/publish.yml": "7017002ca9adbe79239f57963f2208e9394ad78061df7874c58f1ba1e64c53a5",
+    ".github/workflows/publish.yml": "12346186cc88fab906745df5554a1c9bfdb1a5cc49ab905619550f9fe7efa523",
     ".gitignore": "142e329320ff30a6ca178d3c4719ae4263d76d69496caa34e75398db71bacb09",
     "LICENSE": "b7b21850f9d94743f38ac3fa50d3c5410741c61f7ebc2c31596874f99ab14db6",
     "README.md": "7944ebc3dff90454a7d0f867191515c093c4025200c59001c5c699f34a3b2e2c",
-    "TEMPLATE_GUIDE.md": "3575d4404425b440ba2a65fe51c29fde84a91e88153665424e449f9bbfb79211",
-    "pyproject.toml": "318486db29b3f7b2d7d541592b42aa1502d21f6a0e83468a16085df48f2a0998",
+    "pyproject.toml": "11f6152d6d0bd8397a926aa48057ed4c706f6a42d2ba50fd0581af7a43faa1d6",
     "src/PACKAGENAME/__init__.py": "69f097f39d617eb47e043a33a119f0ad354d4f6384335d4fc449fac5b845471d",
 }
 
 # The two real published stubs (ShadowStrike, Tier 4), as committed in their repos.
+# Both were made from template 1.0.15.
+EARLIER = "1.0.15"
+EARLIER_PUBLISH_SHA256 = "7017002ca9adbe79239f57963f2208e9394ad78061df7874c58f1ba1e64c53a5"
 REAL_STUBS = {
     ("jobboard", "Jobboard", PublicText.RESERVED): {
         "README.md": "025cb3963409d4b06811bda5cbaf6c21e7a96a75210cbdfd5fe80dbc8e4cfe4f",
@@ -77,7 +79,7 @@ def _read(dest: Path, name: str) -> str:
 
 def _template_dir(tmp_path: Path) -> Path:
     """The canonical template unpacked into a folder, for edits."""
-    root = tmp_path / "stub_template_v1_0_15"
+    root = tmp_path / "stub_template_v1_0_16"
     with zipfile.ZipFile(ZIP_PATH) as archive:
         for info in archive.infolist():
             if info.is_dir():
@@ -92,15 +94,31 @@ def _template_dir(tmp_path: Path) -> Path:
 
 def test_tp01_bundled_zip_matches_the_pinned_hash():
     data = ZIP_PATH.read_bytes()
-    assert len(data) == 8656
-    assert _sha(data) == BUNDLED_ZIP_SHA256 == "372f5e379015a03b127ed1d4d6775c4c28fa95413e6584223d967cfc03707448"
+    assert len(data) == 2740
+    assert _sha(data) == BUNDLED_ZIP_SHA256 == "3ea6d20a2d7cb0a15dbd21a376223aa13bb90759165fd5ae5115653995c908e2"
 
 
 def test_tp01_each_member_matches_its_hash():
     source = TemplateSource.bundled()
     assert {name: _sha(data) for name, data in source.members.items()} == MEMBER_SHA256
-    assert source.version == "1.0.15"
+    assert source.version == "1.0.16"
     assert source.warnings == []
+
+
+def test_bundled_zip_holds_exactly_the_six_files_kovac_renders():
+    with zipfile.ZipFile(ZIP_PATH) as archive:
+        names = [name for name in archive.namelist() if not name.endswith("/")]
+    assert sorted(names) == sorted(f"{ZIP_PATH.stem}/{name}" for name in tpl.REQUIRED_FILES)
+    assert sorted(TemplateSource.bundled().members) == sorted(tpl.REQUIRED_FILES)
+
+
+def test_each_line_that_changed_is_in_the_bundled_template_once():
+    members = TemplateSource.bundled().members
+    changed = tpl.EARLIER_LINES[EARLIER]
+    assert len(changed) == 5
+    for name, now, then in changed:
+        lines = members[name].decode("utf-8").split("\n")
+        assert (lines.count(now), lines.count(then)) == (1, 0), now
 
 
 def test_the_bundled_gitignore_is_plain_ascii():
@@ -119,7 +137,7 @@ def test_tp01_one_byte_changed_stops_with_exit_10(monkeypatch):
     with pytest.raises(TemplateError) as info:
         TemplateSource.bundled()
     assert info.value.exit_code == 10
-    assert info.value.message == "Bundled template stub_template_v1_0_15.zip failed its SHA-256 check."
+    assert info.value.message == "Bundled template stub_template_v1_0_16.zip failed its SHA-256 check."
 
 
 # --- BR-01 -----------------------------------------------------------------------
@@ -129,11 +147,12 @@ def test_br01_real_stubs_reproduce_byte_for_byte(tmp_path, key, expected):
     slug, display, mode = key
     spec = _spec(slug=slug, display_name=display, tier=4, origin="c", public_text=mode, repo=slug)
     dest, result = _render(tmp_path, spec)
-    rendered = {name: _sha((dest / name).read_bytes()) for name in expected}
-    assert rendered == expected
+    names = (*expected, ".gitignore", ".github/workflows/publish.yml")
+    earlier = tpl.as_earlier({name: (dest / name).read_bytes() for name in names}, EARLIER)
+    assert {name: _sha(earlier[name]) for name in expected} == expected
     assert result.warnings == []
-    assert _sha((dest / ".gitignore").read_bytes()) == MEMBER_SHA256[".gitignore"]
-    assert _sha((dest / ".github/workflows/publish.yml").read_bytes()) == MEMBER_SHA256[".github/workflows/publish.yml"]
+    assert _sha(earlier[".gitignore"]) == MEMBER_SHA256[".gitignore"]
+    assert _sha(earlier[".github/workflows/publish.yml"]) == EARLIER_PUBLISH_SHA256
 
 
 def test_br01_readable_lines(tmp_path):
@@ -233,6 +252,8 @@ def test_origin_rule_is_enforced_by_render(tmp_path):
 def test_mk_template_file_with_internal_text_exit_10(tmp_path, name):
     root = _template_dir(tmp_path)
     path = root / name
+    if name == tpl.GUIDE:  # an optional file
+        path.write_text("# Example\n\nMade-up text.\n", encoding="utf-8", newline="\n")
     lines = path.read_text(encoding="utf-8").split("\n")
     # Capitals, with a line break inside the string, starting on line 2.
     first, rest = MADE_UP_MARKER.upper().split(" ", 1)
@@ -326,10 +347,10 @@ def test_dir_and_zip_sources_render_the_same(tmp_path):
 
 
 def test_resolve(tmp_path):
-    assert TemplateSource.resolve(None).version == "1.0.15"
-    assert TemplateSource.resolve(ZIP_PATH).version == "1.0.15"
+    assert TemplateSource.resolve(None).version == "1.0.16"
+    assert TemplateSource.resolve(ZIP_PATH).version == "1.0.16"
     root = _template_dir(tmp_path)
-    assert TemplateSource.resolve(root).version == "1.0.15"
+    assert TemplateSource.resolve(root).version == "1.0.16"
     for bad in (tmp_path / "missing", tmp_path / "file.txt"):
         if bad.name == "file.txt":
             bad.write_text("x", encoding="utf-8")
@@ -393,10 +414,12 @@ def test_unknown_extra_template_file_exit_10(tmp_path):
     assert "files kovac does not render: CLAUDE.md" in info.value.message
 
 
-def test_template_without_guide_still_renders(tmp_path):
+def test_template_folder_with_the_optional_file_renders_and_never_writes_it(tmp_path):
     root = _template_dir(tmp_path)
-    (root / "TEMPLATE_GUIDE.md").unlink()
-    TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out", MARKERS)
+    (root / tpl.GUIDE).write_text("Made-up text.\n", encoding="utf-8", newline="\n")
+    result = TemplateSource.from_dir(root).render(_spec(), load_rules(), tmp_path / "out", MARKERS)
+    assert len(result.files) == 6
+    assert not list((tmp_path / "out").rglob(tpl.GUIDE))
 
 
 def test_unknown_placeholder_is_caught_after_render(tmp_path):

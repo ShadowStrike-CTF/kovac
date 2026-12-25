@@ -27,6 +27,7 @@ from kovac.core.models import HistoryEntry, PublicText, RunStatus, StubRecord
 from kovac.core.new import _secrets, commit_message, pending_words
 from kovac.core.runstate import RunJournal
 from kovac.core.stubfile import LineChange, StubFiles, StubValues
+from kovac.core.template import earlier_lines_in, earlier_lines_note
 from kovac.core.workflow import Context, Mark, Step, Workflow
 
 COMMAND = "update"
@@ -524,6 +525,8 @@ class UpdateRun:
                 return UpdateOutcome(None, int(ExitCode.OK), [f"No changes requested for {self.record.slug}."])
             for line in self.diff_lines():
                 self.ctx.reporter.info(line)
+            if earlier := earlier_lines_in(self.stub):
+                self.ctx.reporter.info(earlier_lines_note(len(earlier)))
             if self.opts.dry_run:
                 return UpdateOutcome(None, int(ExitCode.OK), ["Dry run: nothing was written."])
             if not self._confirm(PROMPT_C2_FULL if self.full else PROMPT_C2_PREPARE):

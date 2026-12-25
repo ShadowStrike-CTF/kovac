@@ -14,9 +14,12 @@ from fakes import made_up_markers
 from kovac.core.git import GitRunner
 from kovac.core.models import PublicText, StubSpec
 from kovac.core.rules import load_rules
-from kovac.core.template import TemplateSource
+from kovac.core.template import EARLIER_LINES, TemplateSource, as_earlier
 
 YEAR = 2026
+#: The template version before the bundled one, and the lines it wrote differently.
+EARLIER = "1.0.15"
+CHANGED = EARLIER_LINES[EARLIER]
 
 
 def render_stub(folder: Path, slug: str = "exampletool", display: str = "Example Tool", tier: int = 4,
@@ -26,6 +29,24 @@ def render_stub(folder: Path, slug: str = "exampletool", display: str = "Example
                     repo=slug, org=org, year=YEAR)
     TemplateSource.bundled().render(spec, load_rules(None), folder, made_up_markers())
     return folder
+
+
+def make_earlier(folder: Path, older: tuple[int, ...] = (0, 1, 2, 3, 4)) -> None:
+    """Give a stub the lines the earlier template wrote. ``older`` picks which of the five."""
+    names = {name for name, _, _ in CHANGED}
+    output = as_earlier({name: (folder / name).read_bytes() for name in names}, EARLIER)
+    for index, (name, now, then) in enumerate(CHANGED):
+        if index not in older:
+            output[name] = output[name].replace(then.encode("utf-8"), now.encode("utf-8"))
+    for name, data in output.items():
+        (folder / name).write_bytes(data)
+
+
+def earlier_note(count: int) -> str:
+    """What kovac says about that many older lines."""
+    if count == 1:
+        return "1 line is from an earlier template. kovac leaves it as it is."
+    return f"{count} lines are from an earlier template. kovac leaves them as they are."
 
 
 def git_commit_all(env: dict[str, str], folder: Path, message: str = "test: made-up stub") -> None:

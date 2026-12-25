@@ -14,6 +14,7 @@ import io
 import re
 import tomllib
 import zipfile
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
@@ -24,8 +25,8 @@ from kovac.core.markers import MarkerList
 from kovac.core.models import StubSpec
 from kovac.core.rules import BrandRules
 
-BUNDLED_ZIP_NAME = "stub_template_v1_0_15.zip"
-BUNDLED_ZIP_SHA256 = "372f5e379015a03b127ed1d4d6775c4c28fa95413e6584223d967cfc03707448"
+BUNDLED_ZIP_NAME = "stub_template_v1_0_16.zip"
+BUNDLED_ZIP_SHA256 = "3ea6d20a2d7cb0a15dbd21a376223aa13bb90759165fd5ae5115653995c908e2"
 
 PACKAGE_DIR = "src/PACKAGENAME"
 INIT_FILE = f"{PACKAGE_DIR}/__init__.py"
@@ -33,6 +34,31 @@ SUBSTITUTED = ("pyproject.toml", "README.md", "LICENSE", INIT_FILE)
 VERBATIM = (".gitignore", ".github/workflows/publish.yml")
 REQUIRED_FILES = ("pyproject.toml", "README.md", "LICENSE", ".gitignore", ".github/workflows/publish.yml", INIT_FILE)
 GUIDE = "TEMPLATE_GUIDE.md"
+
+_PUBLISH = ".github/workflows/publish.yml"
+
+#: The lines an earlier template wrote differently: (file, line now, line then), by its version.
+EARLIER_LINES: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "1.0.15": (
+        (
+            _PUBLISH,
+            "        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+            "        uses: actions/checkout@v4",
+        ),
+        (
+            _PUBLISH,
+            "        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0",
+            "        uses: actions/setup-python@v5",
+        ),
+        (_PUBLISH, "        run: pip install build==1.6.1", "        run: pip install build hatchling"),
+        (
+            _PUBLISH,
+            "        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3",
+            "        uses: pypa/gh-action-pypi-publish@release/v1",
+        ),
+        ("pyproject.toml", 'requires = ["hatchling==1.33.0"]', 'requires = ["hatchling"]'),
+    ),
+}
 
 HOLDER_LITERAL = "Strategos Pty Ltd"
 HOLDER_MATCHES = 6
@@ -67,9 +93,45 @@ class RenderResult:
 
 
 def template_version_from_name(name: str) -> str | None:
-    """``stub_template_v1_0_15`` → ``"1.0.15"``; None when the name does not say."""
+    """``stub_template_v1_0_16`` → ``"1.0.16"``; None when the name does not say."""
     match = _VERSION_RE.search(name)
     return ".".join(match.groups()) if match else None
+
+
+def as_earlier(output: dict[str, bytes], version: str) -> dict[str, bytes]:
+    """``output`` as the template at ``version`` would have written it. ``output`` is not changed."""
+    return with_earlier_lines(output, EARLIER_LINES[version])
+
+
+def with_earlier_lines(output: dict[str, bytes], changed: Iterable[tuple[str, str, str]]) -> dict[str, bytes]:
+    """``output`` with each (file, line now, line then) of ``changed`` put back to the line then."""
+    result = dict(output)
+    for name, now, then in changed:
+        if name in result:
+            lines = result[name].decode("utf-8").split("\n")
+            result[name] = "\n".join(then if line == now else line for line in lines).encode("utf-8")
+    return result
+
+
+def earlier_lines_in(folder: Path) -> list[tuple[str, str, str]]:
+    """The entries of ``EARLIER_LINES`` whose line then is in ``folder``'s files (line endings aside)."""
+    held = []
+    for changed in EARLIER_LINES.values():
+        for name, now, then in changed:
+            try:
+                data = folder.joinpath(*PurePosixPath(name).parts).read_bytes()
+            except OSError:
+                continue
+            if then.encode("utf-8") in [raw.removesuffix(b"\r") for raw in data.split(b"\n")]:
+                held.append((name, now, then))
+    return held
+
+
+def earlier_lines_note(count: int) -> str:
+    """What ``adopt`` and ``update`` say about a stub that holds ``count`` earlier lines."""
+    if count == 1:
+        return "1 line is from an earlier template. kovac leaves it as it is."
+    return f"{count} lines are from an earlier template. kovac leaves them as they are."
 
 
 def _bundled_bytes() -> bytes:

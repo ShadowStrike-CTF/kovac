@@ -14,10 +14,11 @@ from pathlib import Path
 import pytest
 from conftest import TEST_GIT_EMAIL, TEST_GIT_NAME, needs_sydney_zone, sealed_git_env
 from fakes import MADE_UP_MARKER, FakeHttp, ScriptedPrompter, response
-from test_template import REAL_STUBS
+from test_template import EARLIER, REAL_STUBS
 
 from kovac.cli.main import main
 from kovac.core import handover
+from kovac.core import template as tpl
 from kovac.core.git import GitRunner
 from kovac.core.http import TransportError
 from kovac.core.registry import Registry
@@ -123,7 +124,7 @@ def test_hg01_prepare_run_end_to_end(env):
     text = guide.read_text(encoding="utf-8")
     assert text.startswith(
         "# Example Tool stub — handover (new, PREPARED)\n"
-        "exampletool · version 0.0.1 · template 1.0.15 · kovac 1.0.0 · 2026-12-03 12:02 Sydney time\n"
+        "exampletool · version 0.0.1 · template 1.0.16 · kovac 1.0.0 · 2026-12-03 12:02 Sydney time\n"
         "Internal only. Never commit this file.\n"
     )
     for rel in SIX:
@@ -939,8 +940,9 @@ def test_br01_real_stubs_byte_for_byte_through_new(env, key, expected):
     code, _, err, _ = run(["new", slug, "-d", display, "-t", "4", "-g", "m", "-x", str(mode), "-r", slug, "-y"], env, http)
     assert code == 0, err
     stub = stub_dir(env, slug)
+    earlier = tpl.as_earlier({rel: (stub / rel).read_bytes() for rel in expected}, EARLIER)
     for rel, digest in expected.items():
-        assert hashlib.sha256((stub / rel).read_bytes()).hexdigest() == digest, rel
+        assert hashlib.sha256(earlier[rel]).hexdigest() == digest, rel
 
 
 # --- a --full run, against a fake GitHub and a local bare repository -----------------

@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from conftest import needs_sydney_zone, remove_tree
 from fakes import MADE_UP_MARKER, FakeHttp
+from stubhelp import CHANGED, earlier_note, git_commit_all, make_earlier
 from test_new import CLOCK, FLAGS, _pypi_down, no_builder, pypi_free, run, stub_dir
 
 from kovac.cli.main import build_parser
@@ -730,3 +731,44 @@ def test_update_ignores_a_model_in_the_config_file_and_warns_once(env):
         f"kovac: warning: trailer_model in {path} is not used any more. A commit names a model only when "
         "KOVAC_TRAILER_MODEL is set for that run.\n"
     )
+
+
+# --- a stub made from the earlier template ----------------------------------------------
+
+@pytest.mark.parametrize("older", [(2,), (4,), (0, 3), (0, 1, 2, 3, 4)], ids=["one", "one-pyproject", "two", "all"])
+def test_update_leaves_older_lines_alone_and_says_how_many(env, older):
+    stub = make_stub(env)
+    make_earlier(stub, older)
+    git_commit_all(env, stub, "test: the earlier template's lines")
+    git = GitRunner(env)
+    workflow, pyproject = ".github/workflows/publish.yml", "pyproject.toml"
+    before = {name: (stub / name).read_bytes() for name in (workflow, pyproject)}
+
+    code, out, err, _ = update(["-b", "-n"], env)
+    assert code == 0, err
+    lines = out.rstrip("\n").split("\n")
+    assert lines[-3:] == ['+version = "0.0.2"', earlier_note(len(older)), "Dry run: nothing was written."]
+    assert (out + err).count("earlier template") == 1
+    assert {name: (stub / name).read_bytes() for name in before} == before
+
+    code, out, err, _ = update(["-b", "-y"], env)
+    assert code == 0, err
+    lines = out.split("\n")
+    assert lines[lines.index(earlier_note(len(older))) - 1] == '+version = "0.0.2"'
+    assert (out + err).count("earlier template") == 1
+    wanted = {workflow: before[workflow],
+              pyproject: before[pyproject].replace(b'version = "0.0.1"', b'version = "0.0.2"')}
+    assert {name: (stub / name).read_bytes() for name in wanted} == wanted
+    for name, data in wanted.items():
+        assert git.run(["show", f"HEAD:{name}"], stub).stdout.encode("utf-8") == data
+    assert git.run(["diff", "--name-only", "HEAD^", "HEAD"], stub).stdout.split() == [pyproject]
+    held = [then for name, _, then in CHANGED if then in wanted[name].decode("utf-8").split("\n")]
+    assert held == [CHANGED[index][2] for index in older]
+
+
+def test_update_says_nothing_extra_for_a_stub_from_the_bundled_template(env):
+    make_stub(env)
+    for argv in (["-b", "-n"], ["-b", "-y"]):
+        code, out, err, _ = update(argv, env)
+        assert code == 0, err
+        assert "earlier template" not in out + err

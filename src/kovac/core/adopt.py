@@ -7,7 +7,8 @@ pushed and no network call is made. kovac asks the tier, origin and public
 text once, renders what the six stub files should say for those answers,
 and compares that line by line with the files on disk. Any difference is
 refused (exit 15), listing every file and line that differs; a line kovac
-did not write itself is shown only as the SHA-256 of its bytes. A stub at
+did not write itself is shown only as the SHA-256 of its bytes. A line an
+earlier template wrote differently is accepted either way. A stub at
 0.1.0 or above is still adopted and recorded, and ``update`` will refuse it.
 """
 
@@ -23,7 +24,7 @@ from kovac.core.errors import ExitCode, error
 from kovac.core.models import HistoryEntry, PublicText, StubRecord, StubSpec
 from kovac.core.new import PROMPT_C2, PROMPT_ORIGIN, PROMPT_TIER, text_prompt, tier_words
 from kovac.core.stubfile import line_sha256
-from kovac.core.template import TemplateSource
+from kovac.core.template import TemplateSource, earlier_lines_in, earlier_lines_note, with_earlier_lines
 
 COMMAND = "adopt"
 PROMPT_CONFIRM = "Record {display} ({slug}) in the registry? kovac will not change any file. [y/N]: "
@@ -219,10 +220,13 @@ class AdoptRun:
         tier, origin, text = self._answers(display)
         entry = rules.tier(tier)
         template = TemplateSource.resolve(opts.template)
+        # Each older line the stub holds is accepted: the output to compare with takes it too.
+        earlier = earlier_lines_in(folder)
         outputs = {}
         for mode in ("walled", "reserved"):
             spec = StubSpec(slug, display, tier, origin, PublicText(mode), repo, org, year)
-            outputs[mode], _ = template.render_output(spec, rules, ctx.markers, version=version)
+            output, _ = template.render_output(spec, rules, ctx.markers, version=version)
+            outputs[mode] = with_earlier_lines(output, earlier)
         own = {line.decode("utf-8") for data in outputs[text].values() for line in _lines(data)}
         own |= {line.decode("utf-8") for data in outputs["walled" if text == "reserved" else "reserved"].values()
                 for line in _lines(data)}
@@ -279,6 +283,8 @@ class AdoptRun:
             f"  Development : {shown_dev}" + (f" ({'; '.join(dev_repos)})" if dev_repos else ""),
         ):
             ctx.reporter.info(line)
+        if earlier:
+            ctx.reporter.info(earlier_lines_note(len(earlier)))
         if opts.dry_run:
             return AdoptOutcome(int(ExitCode.OK), ["Dry run: nothing was written."], record)
         if not opts.yes:

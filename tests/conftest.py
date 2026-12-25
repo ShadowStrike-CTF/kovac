@@ -34,7 +34,7 @@ RESULTS = Path(__file__).resolve().parent / "results.txt"
 RESULTS_SWITCH = "KOVAC_RESULTS"
 #: pytest version recorded in ``results_2026-12-01.txt``, shown beside this run's version.
 PYTEST_IN_FIRST_RESULTS = "9.2.0"
-ZIP = SRC / "kovac" / "templates" / "stub_template_v1_0_15.zip"
+ZIP = SRC / "kovac" / "templates" / "stub_template_v1_0_16.zip"
 RULES = SRC / "kovac" / "rules" / "brand_rules.toml"
 TITLE = "kovac test results"
 FOOTER = [
