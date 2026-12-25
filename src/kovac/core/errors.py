@@ -300,6 +300,30 @@ MESSAGES: dict[str, MessageSpec] = {
         "your brand rules.",
     ),
     "setup_write": MessageSpec(ExitCode.CONFIG, "Could not write {path}: {reason}."),
+    "verify_not_published": MessageSpec(
+        ExitCode.STUB_NOT_FOUND,
+        "{slug} {version} is not on PyPI, so there is nothing to compare yet.",
+        "A new release can take a few minutes to show.",
+    ),
+    "verify_network": MessageSpec(
+        ExitCode.NETWORK,
+        "Could not read the release from PyPI: {reason}.",
+        "Check your connection, then re-run.",
+    ),
+    "verify_no_tag": MessageSpec(
+        ExitCode.STUB_STATE, "github.com/{repo} has no tag {tag}. Nothing was cleared."
+    ),
+    "verify_no_tag_copy": MessageSpec(ExitCode.GIT, "git could not read the tagged commit."),
+    "verify_differs": MessageSpec(
+        ExitCode.STUB_STATE,
+        "{slug} {version} on PyPI is not what the tagged commit holds.",
+        "Stop, and show these lines to whoever keeps your brand rules.",
+    ),
+    "verify_other_publisher": MessageSpec(
+        ExitCode.STUB_STATE,
+        "{slug} {version} was published by {publisher}, not by publish.yml in {repo}, "
+        "environment pypi. Nothing was cleared.",
+    ),
     "layout_unrecognised": MessageSpec(
         ExitCode.STUB_LAYOUT,
         "Cannot find {field} in {file} (expected exactly one line like: {pattern_example}).",

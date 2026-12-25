@@ -51,6 +51,8 @@ EXPECTED_KEYS = {
     "template_unsafe_member": 10, "template_output": 10, "stub_state": 16,
     "rule_refused": 3,
     "setup_write": 14,
+    "verify_network": 7, "verify_not_published": 12, "verify_no_tag": 16, "verify_no_tag_copy": 9,
+    "verify_differs": 16, "verify_other_publisher": 16,
 }
 
 

@@ -60,7 +60,7 @@ def test_help_lists_only_the_built_commands(kovac_env):
     assert code == 0
     commands = [line.split()[0] for line in out.split("\n") if line.startswith("    ") and line[4:5].strip()]
     assert commands == ["version", "list", "check", "new", "update", "record-text", "done", "inventory", "adopt",
-                        "setup"]
+                        "setup", "verify"]
 
 
 INVENTORY_HELP = (

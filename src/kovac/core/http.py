@@ -8,6 +8,7 @@ network. The client honours the usual proxy environment variables.
 
 from __future__ import annotations
 
+import http.client
 import json
 import socket
 import ssl
@@ -40,6 +41,8 @@ class TransportError(Exception):
 
 
 class HttpClient(Protocol):
+    """``max_bytes``: read no more of the answer than this (None: read all of it)."""
+
     def request(
         self,
         method: str,
@@ -49,6 +52,7 @@ class HttpClient(Protocol):
         *,
         follow_redirects: bool = True,
         timeout: float = DEFAULT_TIMEOUT,
+        max_bytes: int | None = None,
     ) -> HttpResponse: ...
 
 
@@ -78,6 +82,7 @@ class UrllibClient:
         *,
         follow_redirects: bool = True,
         timeout: float = DEFAULT_TIMEOUT,
+        max_bytes: int | None = None,
     ) -> HttpResponse:
         if self.observer is not None:
             self.observer(method, url)
@@ -85,15 +90,16 @@ class UrllibClient:
         opener = self._follow if follow_redirects else self._no_follow
         try:
             with opener.open(req, timeout=timeout) as response:
-                return HttpResponse(response.status, _lower(response.headers), response.read())
+                return HttpResponse(response.status, _lower(response.headers), response.read(max_bytes))
         except urllib.error.HTTPError as exc:
-            data = exc.read() if exc.fp is not None else b""
+            data = exc.read(max_bytes) if exc.fp is not None else b""
             return HttpResponse(exc.code, _lower(exc.headers), data)
         except urllib.error.URLError as exc:
             raise TransportError(_reason(exc.reason)) from exc
         except (TimeoutError, socket.timeout) as exc:
             raise TransportError("timed out") from exc
-        except (ssl.SSLError, ConnectionError, OSError) as exc:
+        # An answer cut short, or one that is not HTTP, is an HTTPException and no OSError.
+        except (ssl.SSLError, ConnectionError, OSError, http.client.HTTPException) as exc:
             raise TransportError(_reason(exc)) from exc
 
 

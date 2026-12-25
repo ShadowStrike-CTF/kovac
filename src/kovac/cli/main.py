@@ -50,6 +50,7 @@ from kovac.core.rules import load_rules
 from kovac.core.running import running_lines
 from kovac.core.setup import run_setup
 from kovac.core.update import UpdateDeps, UpdateOptions, UpdateRun
+from kovac.core.verify import run_verify
 from kovac.core.workflow import Context, iso_utc, utc_now
 
 USER_AGENT = f"kovac/{__version__}"
@@ -207,11 +208,16 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     ready = commands.add_parser("setup", help=setup_help, description=setup_help)
     _add_global_options(ready, top_level=False)
 
+    verify_help = "Compare a published stub with its tagged commit, and clear the steps this proves."
+    proof = commands.add_parser("verify", help=verify_help, description=verify_help)
+    _add_global_options(proof, top_level=False)
+    proof.add_argument("slug", metavar="SLUG", help="The published stub to check.")
+
     parser.set_defaults(
         _commands={
             "version": version, "list": listing, "check": check, "new": new, "update": update,
             "record-text": record, "done": done, "inventory": stock, "adopt": take_in,
-            "setup": ready,
+            "setup": ready, "verify": proof,
         }
     )
     return parser
@@ -641,6 +647,25 @@ def _cmd_setup(args, term: Terminal, env, extras: dict) -> int:  # noqa: ARG001
     return run_setup(config, prompter, term.line, observer)
 
 
+def _cmd_verify(args, term: Terminal, env, http: HttpClient, extras: dict) -> int:
+    config = load_config(env)
+    for message in config.warnings:
+        term.warning(message)
+    rules = load_rules(config.get_path("rules_file"))
+    for message in rules.warnings:
+        term.warning(message)
+    observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
+    git = inv.read_only_git(env, observer)
+    git.check_version()
+    clock = extras.get("clock") or utc_now
+    for text in run_verify(
+        args.slug, Registry.at_home(config.home), git, http, USER_AGENT,
+        forbidden=rules.sdist_forbidden, now=iso_utc(clock()), remote_url=extras.get("remote_url"),
+    ):
+        term.line(text)
+    return ExitCode.OK
+
+
 # --- entry point ---------------------------------------------------------------------
 
 def _screen_width(out: TextIO, extras: dict) -> int | None:
@@ -710,6 +735,8 @@ def main(
             return _cmd_adopt(args, term, env, args._commands["adopt"], extras)
         if args.command == "setup":
             return _cmd_setup(args, term, env, extras)
+        if args.command == "verify":
+            return _cmd_verify(args, term, env, http, extras)
         return _cmd_check(args, term, env, http)
     except SystemExit as exc:
         return int(exc.code or 0)

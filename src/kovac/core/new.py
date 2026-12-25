@@ -648,6 +648,7 @@ class NewRun:
                 if not (item.action == "new" and item.commit == commit)
             ] + [HistoryEntry("new", now, self.version, [], commit, self.tag if tagged else None, __version__)],
             confirmed_by_hand=existing.confirmed_by_hand if existing else None,
+            checked_by_kovac=existing.checked_by_kovac if existing else None,
         )
         self.ctx.registry.upsert(record)
         return {"at": now, "commit": commit}
