@@ -5,9 +5,13 @@ fields, one order, and what to do when a publish run fails."""
 
 from __future__ import annotations
 
+import datetime
+
 import pytest
-from test_new import FLAGS, _full_env, _full_http, _taken, guides, run
+from test_new import CLOCK, FLAGS, STAMP, _full_env, _full_http, _taken, guides, run
 from test_update import _full_update, _titles, handover_files, make_stub, registry, update
+
+from kovac.core import handover
 
 BOX = (
     "Internal only. Never commit this file.\n"
@@ -135,3 +139,33 @@ def test_a_completed_guide_shows_no_approval(env, tmp_path):
     assert _full_update(env, tmp_path, "v0.0.2")[2] == 0
     text = handover_files(env, "exampletool.update.*.md")[-1].read_text(encoding="utf-8")
     assert "(update, COMPLETE)" in text and HEADING not in text
+
+
+# --- the practice guide has its own file name ---------------------------------------
+
+def _new_run(env, *extra: str, minutes: int, http=None) -> int:
+    clock = CLOCK + datetime.timedelta(minutes=minutes)
+    return run([*FLAGS, *extra], env, http, answers=[True], clock=lambda: clock)[0]
+
+
+@pytest.mark.parametrize("practice_at", [0, 10], ids=["practice-first", "practice-last"])
+def test_the_list_names_the_real_guide_whichever_is_newer(env, practice_at):
+    # A practice run of a name that is recorded already is refused, so its guide is written
+    # first and then given the later time in its name.
+    assert _new_run(env, "--dry-run", minutes=0) == 0
+    [practice] = guides(env)
+    assert practice.name == f"exampletool.dry-run.{STAMP}.md"
+    if practice_at:
+        later = handover.sydney_time(CLOCK + datetime.timedelta(minutes=practice_at)).stamp
+        practice = practice.rename(practice.with_name(practice.name.replace(STAMP, later)))
+    assert _new_run(env, minutes=5) == 0
+    [real] = [path for path in guides(env) if path != practice]
+    assert real.name.startswith("exampletool.new.")
+    code, out, err, _ = run(["list", "exampletool"], env)
+    assert code == 0, err
+    assert out.endswith(f"The handover guide {real.name} in {real.parent} says how to do each one.\n")
+
+
+def test_a_failed_practice_run_uses_the_practice_name_too(env):
+    assert _new_run(env, "--dry-run", minutes=0, http=_taken()) != 0
+    assert [path.name for path in guides(env)] == [f"exampletool.dry-run.{STAMP}.md"]

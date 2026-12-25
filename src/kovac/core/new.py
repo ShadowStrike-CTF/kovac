@@ -966,7 +966,9 @@ class NewRun:
             outcome.lines = self.final_lines(self.flow, status) if failure is None else []
         guide = self.guide(self.flow, status, failure)
         text = handover.scrub(handover.render(guide), _secrets(self.ctx.env), self.ctx.markers)
-        path = handover.guide_path(self.opts.handover_dir, self.spec.slug, COMMAND, guide.when)
+        # A practice guide has its own file name, so it is never taken for the real one.
+        name = "dry-run" if self.opts.dry_run else COMMAND
+        path = handover.guide_path(self.opts.handover_dir, self.spec.slug, name, guide.when)
         reason = handover.write(path, text)
         outcome.guide_text = text
         if reason is None:
