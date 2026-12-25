@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from fakes import MADE_UP_MARKER, FakeHttp
-from stubhelp import dev_repo, git_commit_all, git_stub
+from stubhelp import CHANGED, dev_repo, earlier_note, git_commit_all, git_stub, make_earlier
 from test_new import run
 
 from kovac.core.registry import Registry
@@ -329,3 +329,111 @@ def test_hc_never_pushed_stub_shows_as_not_created_in_list(env):
 def test_hc_flags_given_no_intro_line(env):
     stub(env)
     assert "Answer as" not in adopt(FLAGS, env)[1]
+
+
+# --- a stub made from the earlier template ----------------------------------------------
+
+ALL_OLDER = (0, 1, 2, 3, 4)
+
+
+def earlier_stub(env, older=ALL_OLDER, **kwargs) -> Path:
+    folder = stub(env, **kwargs)
+    make_earlier(folder, older)
+    git_commit_all(env, folder, "test: the earlier template's lines")
+    return folder
+
+
+@pytest.mark.parametrize("older", [(0,), (4,), (1, 2), (0, 2, 4), ALL_OLDER], ids=["one", "one-pyproject", "two", "three", "all"])
+def test_adopt_takes_older_lines_and_says_how_many(env, older):
+    folder = earlier_stub(env, older)
+    before = tree_state(folder)
+    code, out, err, _ = adopt(FLAGS, env)
+    assert code == 0, err
+    lines = out.split("\n")
+    assert (out + err).count("earlier template") == 1
+    place = lines.index(earlier_note(len(older)))
+    assert lines[place - 1].startswith("  Development : ")
+    assert lines[place + 1] == "kovac — adopted Example Tool (exampletool). No file was changed."
+    assert tree_state(folder) == before
+    assert registry(env).get("exampletool").adopted is True
+
+
+def test_adopt_takes_older_lines_in_a_crlf_copy(env):
+    folder = earlier_stub(env, (1, 4))
+    for path in folder.rglob("*"):
+        if path.is_file() and ".git" not in path.relative_to(folder).parts:
+            path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+    code, out, err, _ = adopt(FLAGS, env)
+    assert code == 0, err
+    assert out.split("\n").count(earlier_note(2)) == 1
+
+
+def test_adopt_names_older_lines_before_the_question_and_in_a_practice_run(env):
+    earlier_stub(env)
+    code, out, _, prompter = adopt(FLAGS[:-1], env, answers=[False])
+    assert code == 130
+    assert prompter.prompts == ["Record Example Tool (exampletool) in the registry? kovac will not change any file. [y/N]: "]
+    assert out.split("\n").count(earlier_note(5)) == 1
+    code, out, err, _ = adopt([*FLAGS, "-n"], env)
+    assert code == 0, err
+    lines = out.rstrip("\n").split("\n")
+    assert lines[-2:] == [earlier_note(5), "Dry run: nothing was written."]
+    assert not registry(env).path.exists()
+
+
+@pytest.mark.parametrize("older", [(3,), ALL_OLDER], ids=["one", "all"])
+def test_adopt_with_a_wrong_answer_lists_only_the_real_differences(env, older):
+    earlier_stub(env, older, mode="reserved")
+    code, out, err, _ = adopt(FLAGS, env)  # says walled; the stub is reserved
+    assert code == 15
+    assert "3 line(s) differ from what kovac would write for these answers:" in err
+    assert "earlier template" not in out + err
+    for _, now, then in CHANGED:
+        assert now not in err and then not in err
+    assert ".github/workflows/publish.yml" not in err
+    assert not registry(env).path.exists()
+
+
+def test_adopt_refuses_a_hand_edited_line_beside_older_lines(env):
+    folder = earlier_stub(env)
+    readme = folder / "README.md"
+    readme.write_bytes(readme.read_bytes().replace(WALLED.encode(), b"Made-up hand-written text."))
+    code, out, err, _ = adopt(FLAGS, env)
+    assert code == 15
+    assert "1 line(s) differ from what kovac would write for these answers:" in err
+    assert f"  README.md line 3: kovac would write: {WALLED}" in err
+    assert "earlier template" not in out + err
+
+
+def test_adopt_refuses_a_changed_line_that_neither_template_wrote(env):
+    folder = earlier_stub(env)
+    name, now, then = CHANGED[0]
+    path = folder / name
+    edited = "        uses: actions/checkout@v3"
+    path.write_bytes(path.read_bytes().replace(then.encode(), edited.encode()))
+    code, out, err, _ = adopt(FLAGS, env)
+    assert code == 15
+    assert "1 line(s) differ from what kovac would write for these answers:" in err
+    assert f"  {name} line 18: kovac would write: {now}" in err
+    assert f"found: [masked] sha256:{line_sha256(edited.encode())}" in err
+    assert "earlier template" not in out + err
+
+
+def test_adopt_refuses_moved_lines_and_lists_them(env):
+    folder = earlier_stub(env)
+    name, now, then = CHANGED[0]
+    path = folder / name
+    path.write_bytes(b"# made-up extra line\n" + path.read_bytes())
+    code, out, err, _ = adopt(FLAGS, env)
+    assert code == 15
+    assert f"  {name} line 18: kovac would write: {then}" in err
+    assert f"found: {then}" in err
+    assert now not in err
+    assert "earlier template" not in out + err
+
+
+def test_adopt_says_nothing_extra_for_a_stub_from_the_bundled_template(env):
+    stub(env)
+    code, out, err, _ = adopt(FLAGS, env)
+    assert code == 0, err
+    assert "earlier template" not in out + err

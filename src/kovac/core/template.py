@@ -14,6 +14,7 @@ import io
 import re
 import tomllib
 import zipfile
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
@@ -99,12 +100,38 @@ def template_version_from_name(name: str) -> str | None:
 
 def as_earlier(output: dict[str, bytes], version: str) -> dict[str, bytes]:
     """``output`` as the template at ``version`` would have written it. ``output`` is not changed."""
+    return with_earlier_lines(output, EARLIER_LINES[version])
+
+
+def with_earlier_lines(output: dict[str, bytes], changed: Iterable[tuple[str, str, str]]) -> dict[str, bytes]:
+    """``output`` with each (file, line now, line then) of ``changed`` put back to the line then."""
     result = dict(output)
-    for name, now, then in EARLIER_LINES[version]:
+    for name, now, then in changed:
         if name in result:
             lines = result[name].decode("utf-8").split("\n")
             result[name] = "\n".join(then if line == now else line for line in lines).encode("utf-8")
     return result
+
+
+def earlier_lines_in(folder: Path) -> list[tuple[str, str, str]]:
+    """The entries of ``EARLIER_LINES`` whose line then is in ``folder``'s files (line endings aside)."""
+    held = []
+    for changed in EARLIER_LINES.values():
+        for name, now, then in changed:
+            try:
+                data = folder.joinpath(*PurePosixPath(name).parts).read_bytes()
+            except OSError:
+                continue
+            if then.encode("utf-8") in [raw.removesuffix(b"\r") for raw in data.split(b"\n")]:
+                held.append((name, now, then))
+    return held
+
+
+def earlier_lines_note(count: int) -> str:
+    """What ``adopt`` and ``update`` say about a stub that holds ``count`` earlier lines."""
+    if count == 1:
+        return "1 line is from an earlier template. kovac leaves it as it is."
+    return f"{count} lines are from an earlier template. kovac leaves them as they are."
 
 
 def _bundled_bytes() -> bytes:
