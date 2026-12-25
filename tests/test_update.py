@@ -514,6 +514,74 @@ def test_up04_typed_tag_is_pushed_complete(env, tmp_path):
     assert (record.last_tag, record.pending, record.history[-1].tag) == ("v0.0.2", ["pypi_environment"], "v0.0.2")
 
 
+NOT_DONE = "  Not done yet, and the release needs it first: "
+
+
+@pytest.mark.parametrize(("pending", "named"), [
+    (["pypi_environment", "trusted_publisher", "tag"], "create the pypi environment, add the trusted publisher on PyPI"),
+    (["pypi_name_check", "sdist_check", "tag"], "check the name on PyPI"),
+    (["pypi_name_choice", "tag"], "choose a name PyPI does not show as taken"),
+    (["sdist_check", "github_repo", "push", "tag"], None),
+], ids=["both", "name check", "name choice", "none the release waits for"])
+def test_the_steps_a_release_needs_are_named_before_the_tag_question(env, tmp_path, pending, named):
+    with_origin(env, tmp_path, make_stub(env))
+    record = registry(env).get("exampletool")
+    record.pending = pending
+    registry(env).upsert(record)
+    code, out, err, prompter = update(["-x", "walled", "--full", "-y"], env, answers=[""])
+    assert code == 0, err
+    assert len(prompter.prompts) == 1
+    assert [line for line in out.split("\n") if line.startswith(NOT_DONE)] == ([NOT_DONE + named] if named else [])
+
+
+def test_nothing_is_named_when_the_tag_question_is_not_asked(env, tmp_path):
+    _, _, code, out, _, prompter = _full_update(env, tmp_path, None, extra=("-y", "--no-input"))
+    assert code == 0 and prompter.prompts == [] and NOT_DONE not in out
+
+
+def test_the_guide_keeps_the_environment_step_until_it_is_done(env, tmp_path):
+    _, _, code, _, err, _ = _full_update(env, tmp_path, "v0.0.2")
+    assert code == 0, err
+    title = 'Create the "pypi" environment'
+    assert registry(env).get("exampletool").pending == ["pypi_environment"]
+    assert _titles(handover_files(env, "exampletool.update.*.md")[-1].read_text(encoding="utf-8"))[0] == title
+    record = registry(env).get("exampletool")
+    record.pending = []
+    registry(env).upsert(record)
+    assert title not in _update_guide_again(env)
+
+
+def _update_guide_again(env) -> list[str]:
+    """The titles of the next update's guide."""
+    code, _, err, _ = update(["-b", "-y"], env, clock=LATER + datetime.timedelta(minutes=1))
+    assert code == 0, err
+    return _titles(handover_files(env, "exampletool.update.*.md")[-1].read_text(encoding="utf-8"))
+
+
+def test_a_snapshot_folder_that_is_there_says_how_to_go_on(env):
+    stub = make_stub(env)
+    code, _, err, _ = update(["-x", "walled", "-y"], env, clock=LATER)
+    assert code == 0, err
+    record = registry(env).get("exampletool")
+    before = GitRunner(env).head(stub)
+    code, _, err, _ = update(["-b", "-y"], env, clock=LATER)
+    assert code == 13 and record.version == "0.0.2"
+    assert "  hint: Wait a second, then re-run with --resume; kovac never writes into an earlier snapshot.\n" in err
+    assert GitRunner(env).head(stub) == before
+    code, _, err, _ = update(["--resume"], env, clock=LATER + datetime.timedelta(seconds=1))
+    assert code == 0, err
+
+
+def test_resume_with_dry_run_is_refused_in_either_order(env):
+    make_stub(env)
+    before = registry(env).path.read_bytes()
+    for argv, words in ((["--resume", "-n"], "argument -n/--dry-run: not allowed with argument --resume"),
+                        (["-n", "--resume"], "argument --resume: not allowed with argument -n/--dry-run")):
+        code, out, err, prompter = update(argv, env)
+        assert (code, out, prompter.prompts) == (2, "", []) and words in err
+    assert registry(env).path.read_bytes() == before
+
+
 def test_up04_full_c2_prompt_names_the_push(env, tmp_path):
     stub = make_stub(env)
     with_origin(env, tmp_path, stub)

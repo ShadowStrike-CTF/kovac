@@ -24,7 +24,7 @@ from kovac.core.errors import error
 
 NOT_RUN = "NOT RUN — build module not installed"
 #: The step line's reason when the sdist could not be built here.
-NOT_RUN_REASON = "not run: the build module is not installed"
+NOT_RUN_REASON = "not run: the build module is not installed. To install it: python -m pip install build"
 
 #: A builder takes the stub folder and an output folder, and returns the sdist
 #: path, or None when it cannot run (the build module is missing).

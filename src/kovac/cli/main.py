@@ -153,8 +153,10 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     update.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmations (never to the tag push).")
     update.add_argument("--no-input", action="store_true", help="Never ask; with no change flag the run stops.")
     update.add_argument("--no-tag", action="store_true", help="Commit the change but make no tag.")
-    update.add_argument("--resume", action="store_true", help="Continue the unfinished update for SLUG.")
-    update.add_argument("-n", "--dry-run", action="store_true", help="Show the change; write nothing.")
+    # A resumed update does its steps for real, so it is never a practice run.
+    real_or_not = update.add_mutually_exclusive_group()
+    real_or_not.add_argument("--resume", action="store_true", help="Continue the unfinished update for SLUG.")
+    real_or_not.add_argument("-n", "--dry-run", action="store_true", help="Show the change; write nothing.")
     update_mode = update.add_mutually_exclusive_group()
     update_mode.add_argument("--prepare-only", action="store_true", help="Change, check and commit locally only (the default).")
     update_mode.add_argument("--full", action="store_true", help="Also push the commit, and the tag once you type it.")

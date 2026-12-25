@@ -232,6 +232,9 @@ MESSAGES: dict[str, MessageSpec] = {
         "No stub folder at {path}.",
         "Pass --path to the stub's folder, or add a line like stubs_dir = '<folder>' to {config_path}.",
     ),
+    "message_marker": MessageSpec(
+        ExitCode.TEMPLATE, "The commit message would contain internal-only text."
+    ),
     "adopt_working_tool": MessageSpec(
         ExitCode.STUB_LAYOUT,
         "{slug} is at {version}, and its files are not a stub's. kovac handles only name-holding stubs.",
@@ -287,7 +290,7 @@ MESSAGES: dict[str, MessageSpec] = {
     "snapshot_exists": MessageSpec(
         ExitCode.LOCAL_CONFLICT,
         "The snapshot folder {path} already exists.",
-        "Re-run in a moment; kovac never writes into an earlier snapshot.",
+        "Wait a second, then re-run with --resume; kovac never writes into an earlier snapshot.",
     ),
     "config_parse": MessageSpec(
         ExitCode.CONFIG, "Config file {path} is not valid TOML: {reason}."

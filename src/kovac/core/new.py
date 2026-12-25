@@ -108,8 +108,9 @@ PROMPT_W7 = "Run the GitHub and PyPI steps now? [y/N]: "
 PROMPT_GATE = (
     "Before tagging: the tag v{version} will start the PyPI publish workflow.\n"
     "It only succeeds if PyPI trusts this repository:\n"
-    "  PyPI → Your account → Publishing → Add a (pending) publisher\n"
-    "  Owner: {org} · Repository: {repo} · Workflow: publish.yml · Environment: pypi\n"
+    "  https://pypi.org/manage/account/publishing/ → add a pending publisher for GitHub\n"
+    "  PyPI Project Name: {slug} · Owner: {org} · Repository name: {repo} · "
+    "Workflow name: publish.yml · Environment name: pypi\n"
     "Is the trusted publisher configured? [y/N]: "
 )
 #: Shown for the create step when an existing empty repository was used: nothing was created.
@@ -205,7 +206,7 @@ def commit_message(subject: str, model: str | None, markers) -> str:
     if model is not None:
         message += f"\n{TRAILER.format(model=model)}\n"
     if markers.hit(message):
-        raise error("trailer_invalid", reason="the commit message would contain internal-only text")
+        raise error("message_marker")
     return message
 
 
@@ -591,7 +592,8 @@ class NewRun:
         return NO_TAG_REASON if self.opts.no_tag else None
 
     def _step_gate(self, flow: Workflow) -> dict[str, Any]:
-        prompt = PROMPT_GATE.format(version=self.version, org=self.spec.org, repo=self.spec.repo)
+        prompt = PROMPT_GATE.format(
+            version=self.version, slug=self.spec.slug, org=self.spec.org, repo=self.spec.repo)
         if self.opts.yes:
             # --yes never answers this question: it is not asked, so it is not confirmed
             # and the tag is not pushed. Only a person's own "y" pushes the tag.
@@ -863,8 +865,8 @@ class NewRun:
                 registry_line,
             ]
         trusted = [
-            "  Trusted publisher: confirm configured on PyPI → Publishing:",
-            f"            Owner {spec.org} · Repository {spec.repo} · Workflow publish.yml · Environment pypi",
+            "  Trusted publisher: check it at https://pypi.org/manage/account/publishing/",
+            f"            Owner {spec.org} · Repository name {spec.repo} · Workflow name publish.yml · Environment name pypi",
         ]
         if status == RunStatus.COMPLETE:
             first = f"kovac — scaffold complete: {spec.display_name}"
