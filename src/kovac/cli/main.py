@@ -12,6 +12,7 @@ import sys
 import traceback
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import TextIO
 
 from kovac import __version__
@@ -33,7 +34,7 @@ from kovac.core import adopt as adoption
 from kovac.core import handover as handover_file
 from kovac.core import inventory as inv
 from kovac.core import validate
-from kovac.core.config import load_config
+from kovac.core.config import TRAILER_VARIABLE, load_config
 from kovac.core.done import run_done
 from kovac.core.errors import ExitCode, KovacError, error
 from kovac.core.git import GitRunner
@@ -46,10 +47,13 @@ from kovac.core.pypi import PyPIClient
 from kovac.core.record_text import RecordOptions, run_record_text
 from kovac.core.registry import Registry, record_to_dict
 from kovac.core.rules import load_rules
+from kovac.core.running import running_lines
 from kovac.core.update import UpdateDeps, UpdateOptions, UpdateRun
 from kovac.core.workflow import Context, iso_utc, utc_now
 
 USER_AGENT = f"kovac/{__version__}"
+#: The folder this copy of kovac runs from.
+PACKAGE_FOLDER = Path(__file__).resolve().parent.parent
 
 
 def _add_global_options(parser: argparse.ArgumentParser, top_level: bool) -> None:
@@ -210,7 +214,9 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
 # --- commands ------------------------------------------------------------------------
 
 def _cmd_version(args, term: Terminal, env, http) -> int:  # noqa: ARG001
-    term.line(f"kovac {__version__}")
+    observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
+    for text in running_lines(PACKAGE_FOLDER, __version__, env, observer):
+        term.line(text)
     return ExitCode.OK
 
 
@@ -363,7 +369,7 @@ def _cmd_new(args, term: Terminal, env, http: HttpClient, parser, extras: dict) 
     for message in config.warnings:
         term.warning(message)
     markers = _load_markers(term, config)
-    trailer = check_trailer_model(config.get("trailer_model"), markers, config.path)
+    trailer = check_trailer_model(env.get(TRAILER_VARIABLE), markers)
     observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
     git = GitRunner(env, observer=observer)
     git.check_version()
@@ -449,7 +455,7 @@ def _print_outcome(term: Terminal, outcome) -> int:
 
 def _cmd_update(args, term: Terminal, env, http: HttpClient, extras: dict) -> int:
     config, markers = _writing_preflight(args, term, env)
-    trailer = check_trailer_model(config.get("trailer_model"), markers, config.path)
+    trailer = check_trailer_model(env.get(TRAILER_VARIABLE), markers)
     observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
     git = GitRunner(env, observer=observer)
     git.check_version()

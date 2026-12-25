@@ -35,7 +35,6 @@ KEYS: dict[str, str | None] = {
     "handover_dir": "KOVAC_HANDOVER_DIR",
     "run_mode": None,
     "template_dir": "KOVAC_TEMPLATE_DIR",
-    "trailer_model": "KOVAC_TRAILER_MODEL",
     "rules_file": "KOVAC_RULES_FILE",
     "default_branch": None,
     "handover_shell": None,
@@ -43,6 +42,11 @@ KEYS: dict[str, str | None] = {
 }
 
 PATH_KEYS = frozenset({"workspace", "handover_dir", "template_dir", "rules_file", "stubs_dir"})
+
+#: A key from earlier versions. It is not a setting any more: a line in a file would name
+#: a model on commits no model made. The variable, set for one run, says it instead.
+OLD_TRAILER_KEY = "trailer_model"
+TRAILER_VARIABLE = "KOVAC_TRAILER_MODEL"
 
 #: Config keys that are not a single text value.
 SCAN_ROOTS = "scan_roots"
@@ -202,6 +206,12 @@ def load_config(env: Mapping[str, str] | None = None) -> Config:
                             f'{path}: "{name}" is inside the [folder_notes] table, so it is read as a note, '
                             "not as a setting. Move that line above the [folder_notes] line."
                         )
+                continue
+            if key == OLD_TRAILER_KEY:
+                warnings.append(
+                    f"{OLD_TRAILER_KEY} in {path} is not used any more. A commit names a model only when "
+                    f"{TRAILER_VARIABLE} is set for that run."
+                )
                 continue
             if key not in KEYS:
                 warnings.append(f'{path} has an unknown key "{key}"; it is ignored.')

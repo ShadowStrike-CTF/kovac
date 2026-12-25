@@ -103,6 +103,15 @@ def test_tp01_each_member_matches_its_hash():
     assert source.warnings == []
 
 
+def test_the_bundled_gitignore_is_plain_ascii():
+    """A stray character there breaks some tools on Windows."""
+    with zipfile.ZipFile(ZIP_PATH) as archive:
+        [name] = [name for name in archive.namelist() if name.split("/")[-1] == ".gitignore"]
+        content = archive.read(name)
+    assert content.isascii()
+    assert set(content) - {0x0A} <= set(range(0x20, 0x7F)), "a control character, a tab or a carriage return"
+
+
 def test_tp01_one_byte_changed_stops_with_exit_10(monkeypatch):
     data = bytearray(ZIP_PATH.read_bytes())
     data[100] ^= 0x01

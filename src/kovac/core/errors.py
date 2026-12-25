@@ -286,17 +286,10 @@ MESSAGES: dict[str, MessageSpec] = {
     "config_parse": MessageSpec(
         ExitCode.CONFIG, "Config file {path} is not valid TOML: {reason}."
     ),
-    "trailer_unset": MessageSpec(
-        ExitCode.CONFIG,
-        "Commit trailer model is not configured.",
-        "kovac adds the rest of the Co-Authored-By line itself. "
-        "Add this line to {config_path}: trailer_model = '<model name>' "
-        "(the model name only, not the whole line).",
-    ),
     "trailer_invalid": MessageSpec(
         ExitCode.CONFIG,
         "The commit trailer model is not usable: {reason}.",
-        "Set trailer_model in {config_path} or KOVAC_TRAILER_MODEL to one plain line.",
+        "Set KOVAC_TRAILER_MODEL to one plain line, or leave it unset for no trailer.",
     ),
     "markers_missing": MessageSpec(
         ExitCode.CONFIG,
@@ -326,6 +319,9 @@ MESSAGES: dict[str, MessageSpec] = {
     ),
     "done_no_terminal": MessageSpec(
         ExitCode.ABORTED, "kovac done needs a person at the keyboard. Run it in a terminal."
+    ),
+    "public_no_terminal": MessageSpec(
+        ExitCode.ABORTED, "The public steps need a person at the keyboard. Run it in a terminal."
     ),
     "internal": MessageSpec(
         ExitCode.INTERNAL,

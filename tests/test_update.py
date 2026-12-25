@@ -581,8 +581,8 @@ def test_never_pushed_stub_guide_starts_with_the_repository(env):
     guide = handover_files(env, "exampletool.update.*.md")[-1].read_text(encoding="utf-8")
     titles = [line.split(". ", 1)[1] for line in guide.split("\n") if line.startswith("### ")]
     assert titles == [
-        "Create the GitHub repository", "Push the commits", "Check the new version is free on PyPI",
-        "Add the pending publisher on PyPI", 'Create the "pypi" environment', "Push tag v0.0.2 to publish",
+        "Create the GitHub repository", 'Create the "pypi" environment', "Push the commits",
+        "Check the new version is free on PyPI", "Add the pending publisher on PyPI", "Push tag v0.0.2 to publish",
         "Check the release from outside the repository",
     ]
     assert "git remote add origin https://github.com/ShadowStrike-CTF/exampletool.git\ngit push -u origin main" in guide
@@ -608,8 +608,9 @@ def test_guide_explains_the_carried_sdist_and_name_steps_first(env):
     _set_pending(env, "pypi_name_check", "pypi_name_choice", "sdist_check")
     guide = _update_guide(env)
     titles = _titles(guide)
-    assert titles[:4] == [
-        "Check the name on PyPI", "Build and list the sdist", "Create the GitHub repository", "Push the commits",
+    assert titles[:5] == [
+        "Check the name on PyPI", "Build and list the sdist", "Create the GitHub repository",
+        'Create the "pypi" environment', "Push the commits",
     ]
     assert titles.count("Check the name on PyPI") == 1
     assert "Open https://pypi.org/project/exampletool/. It must show 404 Not Found. Screenshot it. If it shows a project, stop." in guide
@@ -693,3 +694,39 @@ def test_diff_and_report_lines_in_line_order(env):
     assert out.index("@@ line 10 @@") < out.index("@@ line 11 @@")
     report = handover_files(env, "exampletool.update-report.*.md")[0].read_text(encoding="utf-8")
     assert report.index("| pyproject.toml | 10 |") < report.index("| pyproject.toml | 11 |")
+
+
+# --- the commit names a model only when told for that run ---------------------------
+
+def _update_message(env, value) -> tuple[str, str]:
+    """The last commit message and stderr after an update, with the variable set to ``value``."""
+    stub = make_stub(env)
+    env.pop("KOVAC_TRAILER_MODEL", None)
+    if value is not None:
+        env["KOVAC_TRAILER_MODEL"] = value
+    code, _, err, _ = update(["-x", "walled", "-y"], env)
+    assert code == 0, err
+    return GitRunner(env).run(["log", "-1", "--format=%B"], stub).stdout.rstrip("\n"), err
+
+
+@pytest.mark.parametrize("value", [None, "", "  "], ids=["unset", "empty", "blank"])
+def test_update_writes_no_trailer_when_no_model_is_set(env, value):
+    assert _update_message(env, value) == ("chore: update stub — Example Tool", "")
+
+
+def test_update_writes_one_trailer_when_a_model_is_set_for_the_run(env):
+    message, err = _update_message(env, "Example Model 2")
+    assert err == ""
+    assert message.startswith("chore: update stub — Example Tool\n\nCo-Authored-By: ")
+    assert message.count("Co-Authored-By:") == 1 and "(Example Model 2)" in message
+
+
+def test_update_ignores_a_model_in_the_config_file_and_warns_once(env):
+    path = Path(env["KOVAC_HOME"]) / "config.toml"
+    path.write_text("trailer_model = 'Example Model 1'\n", encoding="utf-8")
+    message, err = _update_message(env, None)
+    assert message == "chore: update stub — Example Tool"
+    assert err == (
+        f"kovac: warning: trailer_model in {path} is not used any more. A commit names a model only when "
+        "KOVAC_TRAILER_MODEL is set for that run.\n"
+    )

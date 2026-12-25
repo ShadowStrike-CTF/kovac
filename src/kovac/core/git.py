@@ -46,6 +46,11 @@ def _last_line(text: str) -> str:
     return lines[-1] if lines else "(no message)"
 
 
+def short_id(commit: str) -> str:
+    """The seven characters of a commit id that a screen shows. The guides keep the full id."""
+    return commit[:7]
+
+
 class GitRunner:
     """Runs git for kovac. Build one per run from the run's environment."""
 

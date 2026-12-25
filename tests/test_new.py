@@ -134,8 +134,8 @@ def test_hg01_prepare_run_end_to_end(env):
     assert order == sorted(order)
     titles = [line.split(". ", 1)[1] for line in text.split("\n") if line.startswith("### ")]
     assert titles == [
-        "Create the GitHub repository", "Push the initial commit", "Check the name on PyPI",
-        "Add the pending publisher on PyPI", 'Create the "pypi" environment', "Tag v0.0.1 to publish",
+        "Create the GitHub repository", 'Create the "pypi" environment', "Push the initial commit",
+        "Check the name on PyPI", "Add the pending publisher on PyPI", "Tag v0.0.1 to publish",
         "Check the release from outside the repository",
     ]
     assert "It must show 404 Not Found. Screenshot it. If it shows a project, stop." in text
@@ -213,6 +213,30 @@ def test_invalid_flag_is_reasked_in_wizard_mode(env):
     assert code == 0
     assert out.startswith("Internal-marker list: 1 string loaded.\n  ✘ Display name may contain letters")
     assert prompter.prompts[0] == "Display name (e.g. Canalis): "
+
+
+PROMPT_REPO = "GitHub repository name [exampletool]: "
+#: The four answers that, given together as flags, leave only the repository name.
+FOUR_FLAGS = {"-d": "Example Tool", "-t": "2", "-g": "c", "-x": "reserved"}
+
+
+def test_the_repository_name_is_not_asked_when_the_other_answers_are_flags(env):
+    argv = ["new", "exampletool", *(part for pair in FOUR_FLAGS.items() for part in pair)]
+    code, out, err, prompter = run(argv, env, answers=[True, True])
+    assert code == 0, err
+    assert PROMPT_REPO not in prompter.prompts and prompter.prompts[-1] == "Proceed? [y/N]: "
+    assert "  GitHub    : github.com/ShadowStrike-CTF/exampletool" in out.split("\n")
+    assert Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool").repo == "exampletool"
+
+
+@pytest.mark.parametrize(("missing", "typed"), [("-d", "Example Tool"), ("-t", "2"), ("-g", "4"), ("-x", "2")])
+def test_the_repository_name_is_still_asked_when_one_flag_is_missing(env, missing, typed):
+    argv = ["new", "exampletool", "-y", *(part for pair in FOUR_FLAGS.items() if pair[0] != missing for part in pair)]
+    answers = [True, typed, "other-repo"] if missing == "-x" else [typed, True, "other-repo"]
+    code, _, err, prompter = run(argv, env, answers=answers)
+    assert code == 0, err
+    assert prompter.prompts[-1] == PROMPT_REPO
+    assert Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool").repo == "other-repo"
 
 
 def test_stdlib_name_warns_and_asks(env):
@@ -385,16 +409,42 @@ def test_mk_missing_marker_list_exit_14_before_anything(env, command):
     assert http.calls == []
 
 
-def test_trailer_unset_exit_14(env):
-    del env["KOVAC_TRAILER_MODEL"]
-    code, _, err, _ = run(FLAGS, env)
-    assert code == 14
-    assert err.split("\n")[:2] == [
-        "kovac: error: Commit trailer model is not configured.",
-        "  hint: kovac adds the rest of the Co-Authored-By line itself. "
-        f"Add this line to {Path(env['KOVAC_HOME']) / 'config.toml'}: "
-        "trailer_model = '<model name>' (the model name only, not the whole line).",
-    ]
+def _last_message(env) -> str:
+    return git(env).run(["log", "-1", "--format=%B"], stub_dir(env)).stdout
+
+
+def _set_trailer_variable(env, value) -> None:
+    env.pop("KOVAC_TRAILER_MODEL", None)
+    if value is not None:
+        env["KOVAC_TRAILER_MODEL"] = value
+
+
+@pytest.mark.parametrize("value", [None, "", "  "], ids=["unset", "empty", "blank"])
+def test_no_trailer_is_written_when_no_model_is_set(env, value):
+    _set_trailer_variable(env, value)
+    code, _, err, _ = run(FLAGS, env, answers=[True])
+    assert (code, err) == (0, "")
+    assert _last_message(env).rstrip("\n") == "chore: initial stub — Example Tool namespace secured"
+
+
+def test_one_trailer_is_written_when_a_model_is_set_for_the_run(env):
+    _set_trailer_variable(env, " Example Model 2 ")
+    code, _, err, _ = run(FLAGS, env, answers=[True])
+    assert (code, err) == (0, "")
+    assert _last_message(env).count("Co-Authored-By:") == 1
+    assert "(Example Model 2)" in _last_message(env)
+
+
+def test_a_model_in_the_config_file_writes_no_trailer_and_warns_once(env):
+    _set_trailer_variable(env, None)
+    path = Path(env["KOVAC_HOME"]) / "config.toml"
+    path.write_text("trailer_model = 'Example Model 1'\n", encoding="utf-8")
+    code, _, err, _ = run(FLAGS, env, answers=[True])
+    assert (code, err) == (0, (
+        f"kovac: warning: trailer_model in {path} is not used any more. A commit names a model only when "
+        "KOVAC_TRAILER_MODEL is set for that run.\n"
+    ))
+    assert "Co-Authored-By" not in _last_message(env)
 
 
 @pytest.mark.parametrize(
@@ -507,11 +557,17 @@ def test_pypi_unknown_in_a_dry_run_keeps_the_plain_hint(env):
     assert not (Path(env["KOVAC_HOME"]) / "runs" / "exampletool.new.json").exists()
 
 
+UNREACHED_WARNING = (
+    "kovac: warning: Continuing without a check (--force): PyPI could not be reached, "
+    'so "exampletool" may be taken.'
+)
+
+
 def test_resume_with_force_goes_past_an_unknown_pypi_answer(env):
     assert run(FLAGS, env, _pypi_down(), answers=[True])[0] == 7
     code, out, err, _ = run(["new", "exampletool", "--resume", "--force"], env, _pypi_down())
     assert code == 0, err
-    assert 'kovac: warning: Continuing although PyPI reports "exampletool" as unknown (--force).' in err
+    assert UNREACHED_WARNING in err.split("\n")
     assert (stub_dir(env) / ".git").is_dir()
     assert Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool") is not None
 
@@ -566,7 +622,7 @@ def test_forced_unknown_pypi_answer_is_shown_as_not_run(env):
     assert code == 0, err
     assert UNKNOWN_NOT_RUN in out.split("\n")
     assert "✔ PyPI check" not in out
-    assert 'kovac: warning: Continuing although PyPI reports "exampletool" as unknown (--force).' in err
+    assert UNREACHED_WARNING in err.split("\n")
     [guide] = guides(env)
     text = guide.read_text(encoding="utf-8")
     assert "- PyPI check — not run: PyPI could not be reached; --force\n" in text
@@ -652,8 +708,8 @@ def _guide_titles(env) -> list[str]:
 
 
 REMOTE_TITLES = [
-    "Create the GitHub repository", "Push the initial commit", "Add the pending publisher on PyPI",
-    'Create the "pypi" environment', "Tag v0.0.1 to publish", "Check the release from outside the repository",
+    "Create the GitHub repository", 'Create the "pypi" environment', "Push the initial commit",
+    "Add the pending publisher on PyPI", "Tag v0.0.1 to publish", "Check the release from outside the repository",
 ]
 
 
@@ -677,7 +733,7 @@ def test_guide_keeps_the_name_step_before_the_publisher_when_not_forced(env):
     code, _, err, _ = run(FLAGS, env, answers=[True], sdist_builder=no_builder)
     assert code == 0, err
     assert _guide_titles(env) == [
-        "Build and list the sdist", *REMOTE_TITLES[:2], "Check the name on PyPI", *REMOTE_TITLES[2:],
+        "Build and list the sdist", *REMOTE_TITLES[:3], "Check the name on PyPI", *REMOTE_TITLES[3:],
     ]
 
 

@@ -93,6 +93,10 @@ class ScriptedPrompter:
     answers: list[Any] = field(default_factory=list)
     prompts: list[str] = field(default_factory=list)
 
+    def at_terminal(self) -> bool:
+        """A scripted answer stands for a person typing it."""
+        return True
+
     def _next(self, prompt: str) -> Any:
         self.prompts.append(prompt)
         if not self.answers:

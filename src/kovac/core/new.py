@@ -23,9 +23,9 @@ from typing import Any
 from kovac import __version__
 from kovac.core import handover, validate
 from kovac.core.errors import ERROR_CLASSES, ExitCode, KovacError, error
-from kovac.core.git import read_stub_marker, write_stub_marker
+from kovac.core.git import read_stub_marker, short_id, write_stub_marker
 from kovac.core.github import GitHubClient, clone_url
-from kovac.core.handover import Done, Handover, LeftStep
+from kovac.core.handover import Done, Handover, LeftStep, PublicSteps
 from kovac.core.models import (
     GitHubState,
     GitHubStatus,
@@ -163,7 +163,8 @@ class NewOptions:
 class NewDeps:
     pypi: PyPIClient
     github: GitHubClient | None
-    trailer_model: str
+    trailer_model: str | None
+    """The model named in the commit, or None for a commit with no trailer."""
     sdist_builder: Builder = python_build
     remote_url: Any = None
     """Optional ``(org, repo) -> url`` for the push remote; tests use a local bare repository."""
@@ -185,26 +186,24 @@ class NewOutcome:
 
 # --- small helpers ---------------------------------------------------------------------
 
-def trailer_line(model: str) -> str:
-    return TRAILER.format(model=model)
-
-
-def check_trailer_model(model: str | None, markers, config_path: Path) -> str:
-    """The configured trailer model, checked (exit 14)."""
+def check_trailer_model(model: str | None, markers) -> str | None:
+    """The model to name in this run's commit, checked (exit 14). None when none was set."""
     if not model or not model.strip():
-        raise error("trailer_unset", config_path=config_path)
+        return None
     if any(ch in model for ch in "<>\r\n"):
-        raise error("trailer_invalid", reason="it contains <, > or a line break", config_path=config_path)
+        raise error("trailer_invalid", reason="it contains <, > or a line break")
     if markers.hit(model):
-        raise error("trailer_invalid", reason="it contains internal-only text", config_path=config_path)
+        raise error("trailer_invalid", reason="it contains internal-only text")
     return model.strip()
 
 
-def commit_message(display: str, model: str, markers) -> str:
-    message = f"{SUBJECT.format(display=display)}\n\n{trailer_line(model)}\n"
+def commit_message(subject: str, model: str | None, markers) -> str:
+    """The subject alone, or with the trailer when a model was set for this run."""
+    message = f"{subject}\n"
+    if model is not None:
+        message += f"\n{TRAILER.format(model=model)}\n"
     if markers.hit(message):
-        raise error("trailer_invalid", reason="the commit message would contain internal-only text",
-                    config_path="the kovac config")
+        raise error("trailer_invalid", reason="the commit message would contain internal-only text")
     return message
 
 
@@ -376,7 +375,10 @@ class NewRun:
             else:
                 prompt = text_prompt(rules, tier, display)
                 text = self._ask(prompt, lambda raw: validate.text_mode(raw or "1"), None, "Public text", "--text")
-            if opts.repo is not None or opts.no_input:
+            # With every other answer given as a flag, the name is the default one, not a question.
+            # The summary still shows it.
+            others_are_flags = None not in (opts.display, opts.tier, opts.origin, opts.text)
+            if opts.repo is not None or opts.no_input or others_are_flags:
                 repo = validate.require(validate.repo(opts.repo or slug), "Repository name")
             else:
                 repo = self._ask(
@@ -440,10 +442,15 @@ class NewRun:
                     # A dry run leaves no run to resume.
                     failure.hint = PYPI_UNKNOWN_DRY_RUN_HINT
                 raise failure
-            self.ctx.reporter.warning(
-                f'Continuing although PyPI reports "{slug}" as {status.state.value.split("_")[0]} '
-                "(--force). Publishing will fail unless you own this project."
-            )
+            if status.state == PyPIState.UNKNOWN:
+                self.ctx.reporter.warning(
+                    f'Continuing without a check (--force): PyPI could not be reached, so "{slug}" may be taken.'
+                )
+            else:
+                self.ctx.reporter.warning(
+                    f'Continuing although PyPI reports "{slug}" as {status.state.value.split("_")[0]} '
+                    "(--force). Publishing will fail unless you own this project."
+                )
         url = PYPI_JSON_URL.format(slug=slug)
         data = {"evidence": f"GET {url} → {pypi_text(status)}"}
         if status.state != PyPIState.AVAILABLE_UNCONFIRMED:
@@ -541,7 +548,7 @@ class NewRun:
     def _step_commit(self, flow: Workflow) -> dict[str, Any]:
         git, target = self.ctx.git, self.target
         files = sorted(rel for rel, _ in _walk(target))
-        message = commit_message(self.spec.display_name, self.deps.trailer_model, self.ctx.markers)
+        message = commit_message(self._expected_subject(), self.deps.trailer_model, self.ctx.markers)
         git.add_paths(target, files)
         sha = git.commit(target, message)
         listed = git.ls_files(target)
@@ -707,6 +714,7 @@ class NewRun:
             "A SHA-256 in the Files table does not match the file on disk → stop and report it.",
             f"https://pypi.org/project/{spec.slug}/ shows a project → stop; the name is not free.",
             "A push is rejected → stop; never force-push.",
+            self._public_steps(shell).failed_publish_stop(),
             "Any `kovac: error:` line → stop and report it with this guide.",
         ]
         commit = (data.get("commit") or {}).get("commit")
@@ -797,60 +805,38 @@ class NewRun:
             steps += shared(["pypi_name_check"])
         if not (data.get("sdist") or {}).get("ran", True):
             steps += shared(["sdist_check"])
-        github_url = f"https://github.com/{spec.org}/{spec.repo}"
+        public = self._public_steps(shell)
+        repository = environment = push = name_check = publisher = tag = None
         if marks.get("create_repo") not in (Mark.DONE, Mark.SKIPPED):
-            steps.append(LeftStep(
-                "Create the GitHub repository",
-                f"GitHub first: a public, empty repository {spec.org}/{spec.repo} (no README, licence or .gitignore).",
-                (f"# In a browser: https://github.com/new → Owner {spec.org} · Name {spec.repo} · Public · nothing added",),
-                f"{github_url} with the empty-repository quick setup page",
-                "The repository exists and is empty.",
-            ))
+            repository = public.repository(
+                f"GitHub first: a public, empty repository {spec.org}/{spec.repo} (no README, licence or .gitignore).")
+        if not (data.get("environment") or {}).get("created", False):
+            environment = public.environment()
         if marks.get("push") not in (Mark.DONE, Mark.SKIPPED):
             commit = (data.get("commit") or {}).get("commit", "the initial commit")
-            steps.append(LeftStep(
+            push = LeftStep(
                 "Push the initial commit",
                 f"Publishes commit {commit} to main.",
                 (f"cd {path}", f"git remote add origin {clone_url(spec.org, spec.repo)}", "git push -u origin main"),
                 "`main -> main` and `branch 'main' set up to track 'origin/main'`",
-                f"{github_url} shows the six stub files at commit {commit}.",
-            ))
+                f"{public.github_url} shows the six stub files at commit {commit}.",
+                public=True,
+            )
         if tag_left:
             if not name_first:
-                steps += shared(["pypi_name_check"])
-            steps.append(LeftStep(
-                "Add the pending publisher on PyPI",
-                "The tag only publishes if PyPI trusts this repository's workflow.",
-                ("# PyPI → Your account → Publishing → Add a pending publisher",
-                 f"# Project {spec.slug} · Owner {spec.org} · Repository {spec.repo} · Workflow publish.yml · Environment pypi"),
-                f"the pending publisher for {spec.slug} in the Publishing list",
-                "The pending publisher is listed.",
-            ))
-        if not (data.get("environment") or {}).get("created", False):
-            steps.append(LeftStep(
-                'Create the "pypi" environment',
-                "The publish workflow runs in this environment.",
-                (f"# GitHub → {spec.org}/{spec.repo} → Settings → Environments → New environment → pypi",),
-                "an environment named pypi",
-                "The environment exists.",
-            ))
-        if tag_left:
-            steps.append(LeftStep(
+                [name_check] = shared(["pypi_name_check"])
+            publisher = public.publisher()
+            tag = public.tag(
                 f"Tag {self.tag} to publish",
-                f"Pushing the tag starts the publish workflow for {spec.slug} {self.version}.",
                 (f"cd {path}", f"git -c tag.gpgSign=false tag {self.tag}", f"git push origin {self.tag}"),
                 f"`* [new tag] {self.tag} -> {self.tag}`, then a green publish run in GitHub Actions",
-                f"https://pypi.org/project/{spec.slug}/{self.version}/ exists.",
-            ))
-        steps.append(LeftStep(
-            "Check the release from outside the repository",
-            "Downloads what PyPI serves, not the local files.",
-            (handover.temp_dir_command(shell),
-             f"python -m pip download {spec.slug}=={self.version} --no-deps -d {spec.slug}_check"),
-            f"`Successfully downloaded {spec.slug}`",
-            "The download worked.",
-        ))
-        return steps
+            )
+        return steps + public.in_order(repository=repository, environment=environment, push=push,
+                                       name_check=name_check, publisher=publisher, tag=tag)
+
+    def _public_steps(self, shell: str) -> PublicSteps:
+        spec = self.spec
+        return PublicSteps(slug=spec.slug, org=spec.org, repo=spec.repo, version=self.version, shell=shell)
 
     # --- the final checklist -----------------------------------------------------------
 
@@ -867,7 +853,7 @@ class NewRun:
             return [
                 f"kovac — scaffold PREPARED: {spec.display_name} (pending: {pending})",
                 f"  Local:    {self.target}",
-                f"  Commit:   {commit}",
+                f"  Commit:   {short_id(commit)}",
                 f"  GitHub:   not created in a prepare run ({github_url})",
                 f"  PyPI:     {spec.slug} (not published; the handover guide lists the steps)",
                 rules_line,
@@ -887,12 +873,19 @@ class NewRun:
 
     # --- running -----------------------------------------------------------------------
 
+    def _require_person(self) -> None:
+        """A full run stops here unless input is a real terminal (exit 130). A dry run
+        does no public step, resumed or not, so it goes on."""
+        if self.full and not self.opts.dry_run and not self.ctx.prompter.at_terminal():
+            raise error("public_no_terminal")
+
     def run(self) -> NewOutcome:
         if self.opts.resume:
             journal = RunJournal.resume(self.ctx.config.home, self.opts.slug, COMMAND)
             inputs = journal.inputs
             self.spec = spec_from_inputs(inputs["spec"])
             self.full = bool(inputs.get("full"))
+            self._require_person()
             self.opts.no_tag = bool(inputs.get("no_tag")) or self.opts.no_tag
             if self.opts.force and not inputs.get("force"):
                 # --force given now is kept, and saved for any later resume.
@@ -905,6 +898,7 @@ class NewRun:
             self.github_status = None
         else:
             journal = None
+            self._require_person()
             self.collect()
             for line in self.summary_lines():
                 self.ctx.reporter.info(line)
@@ -980,7 +974,9 @@ class NewRun:
             outcome.lines = self.final_lines(self.flow, status) if failure is None else []
         guide = self.guide(self.flow, status, failure)
         text = handover.scrub(handover.render(guide), _secrets(self.ctx.env), self.ctx.markers)
-        path = handover.guide_path(self.opts.handover_dir, self.spec.slug, COMMAND, guide.when)
+        # A practice guide has its own file name, so it is never taken for the real one.
+        name = "dry-run" if self.opts.dry_run else COMMAND
+        path = handover.guide_path(self.opts.handover_dir, self.spec.slug, name, guide.when)
         reason = handover.write(path, text)
         outcome.guide_text = text
         if reason is None:

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import subprocess
 import sys
 import tomllib
@@ -35,10 +36,22 @@ def run(argv, env, http=None):
 
 # --- version, help, usage -----------------------------------------------------------
 
+#: Both lines of ``kovac version``. Which first line shows depends on where the tests run.
+VERSION_LINES = re.compile(
+    re.escape(f"kovac {__version__}")
+    + r"( \((working copy, commit [0-9a-f]{7}(, with local changes)?|installed copy, commit not known)\))?\n"
+    + re.escape(f"Running from {ROOT / 'src' / 'kovac'}\n")
+)
+
+
 @pytest.mark.parametrize("argv", [["version"], ["--version"], ["-V"], ["list", "--version"]])
 def test_version(kovac_env, argv):
     code, out, err = run(argv, kovac_env)
-    assert (code, out, err) == (0, f"kovac {__version__}\n", "")
+    assert (code, err) == (0, "")
+    if argv == ["version"]:
+        assert VERSION_LINES.fullmatch(out), out
+    else:
+        assert out == f"kovac {__version__}\n"
     assert __version__ == "1.0.0"
 
 
@@ -676,7 +689,8 @@ def test_console_script_entry_point():
 def test_python_dash_m(kovac_env):
     env = with_process_basics({**kovac_env, "PYTHONPATH": str(ROOT / "src")})
     result = subprocess.run([sys.executable, "-m", "kovac", "version"], capture_output=True, text=True, env=env, check=False)
-    assert (result.returncode, result.stdout) == (0, f"kovac {__version__}\n")
+    assert result.returncode == 0
+    assert VERSION_LINES.fullmatch(result.stdout), result.stdout
 
 
 def test_output_stays_in_order_when_piped(kovac_env, tmp_path):
