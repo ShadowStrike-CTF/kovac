@@ -844,7 +844,9 @@ def test_a_download_cut_short_is_a_network_error_not_a_difference(release):
 
 
 @pytest.mark.parametrize("body", [b"<html>", b"\xff\xfe", b"[]", b'"text"', b"{}", b'{"info": {}, "urls": {}}',
-                                  b'{"info": [], "urls": []}', b'{"info": {}, "urls": [1]}', b"[" * 100_000])
+                                  b'{"info": [], "urls": []}', b'{"info": {}, "urls": [1]}', b"[" * 100_000],
+                         ids=["not json", "not text", "a list", "a text", "empty", "urls no list", "info no table",
+                              "a number for a file", "too deep"])
 def test_a_release_record_that_cannot_be_read(release, body):
     http = release.http().add("GET", RELEASE, HttpResponse(200, {}, body))
     assert refused(release, 7, http) == UNREADABLE

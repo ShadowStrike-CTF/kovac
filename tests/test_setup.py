@@ -44,6 +44,12 @@ class Typed(io.StringIO):
         return True
 
 
+@pytest.fixture(autouse=True)
+def not_windows(monkeypatch):
+    """The same words on every system the tests run on; ``on_windows`` asks for the Windows ones."""
+    monkeypatch.setattr(set_up, "sys", SimpleNamespace(platform="linux"))
+
+
 @pytest.fixture
 def machine(tmp_path: Path) -> dict[str, str]:
     """A computer with git ready and nothing of kovac's: its folder does not exist yet."""
@@ -407,7 +413,7 @@ def test_the_file_keeps_its_permissions_and_a_link_stays_a_link(machine, tmp_pat
 # --- Windows ----------------------------------------------------------------------------
 
 @pytest.fixture
-def on_windows(monkeypatch):
+def on_windows(monkeypatch, not_windows):
     # Only this module's view of the platform: changing sys.platform itself would break finding git.
     monkeypatch.setattr(set_up, "sys", SimpleNamespace(platform="win32"))
 
