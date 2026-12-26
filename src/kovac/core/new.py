@@ -67,6 +67,8 @@ PROMPT_TEXT = (
 )
 
 #: What each pending step key means, in the words shown on screen. The registry keeps the keys.
+#: The steps that publish a stub, in order: all still to do when nothing was pushed.
+PUBLIC_STEPS = ("github_repo", "pypi_environment", "push", "trusted_publisher", "tag")
 PENDING_WORDS = {
     "pypi_name_check": "check the name on PyPI",
     "pypi_name_choice": "choose a name PyPI does not show as taken",
@@ -106,8 +108,9 @@ PROMPT_W7 = "Run the GitHub and PyPI steps now? [y/N]: "
 PROMPT_GATE = (
     "Before tagging: the tag v{version} will start the PyPI publish workflow.\n"
     "It only succeeds if PyPI trusts this repository:\n"
-    "  PyPI → Your account → Publishing → Add a (pending) publisher\n"
-    "  Owner: {org} · Repository: {repo} · Workflow: publish.yml · Environment: pypi\n"
+    "  https://pypi.org/manage/account/publishing/ → add a pending publisher for GitHub\n"
+    "  PyPI Project Name: {slug} · Owner: {org} · Repository name: {repo} · "
+    "Workflow name: publish.yml · Environment name: pypi\n"
     "Is the trusted publisher configured? [y/N]: "
 )
 #: Shown for the create step when an existing empty repository was used: nothing was created.
@@ -203,7 +206,7 @@ def commit_message(subject: str, model: str | None, markers) -> str:
     if model is not None:
         message += f"\n{TRAILER.format(model=model)}\n"
     if markers.hit(message):
-        raise error("trailer_invalid", reason="the commit message would contain internal-only text")
+        raise error("message_marker")
     return message
 
 
@@ -589,7 +592,8 @@ class NewRun:
         return NO_TAG_REASON if self.opts.no_tag else None
 
     def _step_gate(self, flow: Workflow) -> dict[str, Any]:
-        prompt = PROMPT_GATE.format(version=self.version, org=self.spec.org, repo=self.spec.repo)
+        prompt = PROMPT_GATE.format(
+            version=self.version, slug=self.spec.slug, org=self.spec.org, repo=self.spec.repo)
         if self.opts.yes:
             # --yes never answers this question: it is not asked, so it is not confirmed
             # and the tag is not pushed. Only a person's own "y" pushes the tag.
@@ -615,7 +619,7 @@ class NewRun:
         if not (flow.data.get("sdist") or {}).get("ran", True):
             items.append("sdist_check")
         if not self.full:
-            return items + ["github_repo", "pypi_environment", "push", "trusted_publisher", "tag"]
+            return [*items, *PUBLIC_STEPS]
         if not (flow.data.get("environment") or {}).get("created", True):
             items.append("pypi_environment")
         if flow.marks().get("tag") not in (Mark.DONE, Mark.SKIPPED):
@@ -648,6 +652,7 @@ class NewRun:
                 if not (item.action == "new" and item.commit == commit)
             ] + [HistoryEntry("new", now, self.version, [], commit, self.tag if tagged else None, __version__)],
             confirmed_by_hand=existing.confirmed_by_hand if existing else None,
+            checked_by_kovac=existing.checked_by_kovac if existing else None,
         )
         self.ctx.registry.upsert(record)
         return {"at": now, "commit": commit}
@@ -860,8 +865,8 @@ class NewRun:
                 registry_line,
             ]
         trusted = [
-            "  Trusted publisher: confirm configured on PyPI → Publishing:",
-            f"            Owner {spec.org} · Repository {spec.repo} · Workflow publish.yml · Environment pypi",
+            "  Trusted publisher: check it at https://pypi.org/manage/account/publishing/",
+            f"            Owner {spec.org} · Repository name {spec.repo} · Workflow name publish.yml · Environment name pypi",
         ]
         if status == RunStatus.COMPLETE:
             first = f"kovac — scaffold complete: {spec.display_name}"

@@ -97,7 +97,7 @@ def test_the_approval_box_shows_only_while_a_public_step_is_left(public):
         "Internal only. Never commit this file.\n"
         "\n"
         "## Before anything public\n"
-        "Get the approval your brand rules need before the first public step. "
+        "Get the approval your brand rules need, from whoever keeps them, before the first public step. "
         "Creating the GitHub repository already counts as public.\n"
         "\n"
         "## Done and verified\n"

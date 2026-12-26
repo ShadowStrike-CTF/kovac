@@ -144,7 +144,7 @@ def render(guide: Handover) -> str:
     if any(step.public for step in guide.left):
         out += [
             "## Before anything public",
-            "Get the approval your brand rules need before the first public step. "
+            "Get the approval your brand rules need, from whoever keeps them, before the first public step. "
             "Creating the GitHub repository already counts as public.",
             "",
         ]

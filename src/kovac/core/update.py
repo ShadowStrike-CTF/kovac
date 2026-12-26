@@ -48,6 +48,8 @@ PROMPT_U4 = "New display name [{current}]: "
 PROMPT_U5 = "Version: {current} → {next} (a stub steps within 0.0.x). Press Enter to accept, or type 0.0.N: "
 PROMPT_C2_PREPARE = "Commit these changes? [y/N]: "
 PROMPT_C2_FULL = "Commit and push these changes? [y/N]: "
+#: The steps a publish run cannot do without, so they are named before the tag question.
+RELEASE_NEEDS = frozenset({"pypi_name_check", "pypi_name_choice", "pypi_environment", "trusted_publisher"})
 PROMPT_S4 = (
     "Pushing tag v{version} publishes {slug} {version} to PyPI. PyPI never takes a version twice: "
     "check that {slug} {version} is not already on PyPI. Type the tag to publish it, or press Enter to stop: "
@@ -396,6 +398,8 @@ class UpdateRun:
         prompt = PROMPT_S4.format(version=self.new.version, slug=self.record.slug)
         if self.opts.no_input:
             return {"pushed": False, "reason": "--no-input"}
+        if first := [key for key in self.record.pending if key in RELEASE_NEEDS]:
+            self.ctx.reporter.info(f"  Not done yet, and the release needs it first: {pending_words(first)}")
         typed = self.ctx.prompter.ask(prompt)
         if typed != self.tag:
             return {"pushed": False, "reason": "the tag was not typed"}
@@ -412,8 +416,9 @@ class UpdateRun:
     def pending(self, flow: Workflow) -> list[str]:
         """The registry's pending steps after this run: what was pending before (for
         example the remote steps of a prepared "new"), less what this run did. An sdist
-        check confirmed by hand was for the earlier version, so a new version puts that
-        step back, after any PyPI-name step; ``confirmed_by_hand`` itself is only read."""
+        check confirmed by hand or proved by ``kovac verify`` was for the earlier version,
+        so a new version puts that step back, after any PyPI-name step. Both lists of
+        finished steps are only read."""
         items = list(self.record.pending)
         if self.full:
             items = [item for item in items if item not in ("github_repo", "push")]
@@ -423,8 +428,9 @@ class UpdateRun:
                 items.append("tag")
         else:
             items += [item for item in ("push", "tag") if item not in items]
-        confirmed = {entry["step"] for entry in self.record.confirmed_by_hand or []}
-        if self.new.version != self.record.version and "sdist_check" in confirmed and "sdist_check" not in items:
+        finished = [*(self.record.confirmed_by_hand or []), *(self.record.checked_by_kovac or [])]
+        had_check = any(entry["step"] == "sdist_check" for entry in finished)
+        if self.new.version != self.record.version and had_check and "sdist_check" not in items:
             after_name = [index + 1 for index, item in enumerate(items) if item in handover.PYPI_NAME_KEYS]
             items.insert(max(after_name, default=0), "sdist_check")
         return items
@@ -511,7 +517,7 @@ class UpdateRun:
         if self.opts.resume:
             journal = RunJournal.resume(self.ctx.config.home, self.opts.slug, COMMAND)
             self._load(journal.inputs)
-            # A resumed update does its steps for real, even with --dry-run.
+            # A resumed update always does its steps for real: the command line takes no --dry-run with it.
             self._require_person()
         else:
             if not self.opts.dry_run:
@@ -625,9 +631,9 @@ class UpdateRun:
                                 "git push -u origin main")
                 push = LeftStep("Push the commits", "Publishes the stub's commits, this update included, to main.",
                                 commands, "`main -> main`", "GitHub shows the update commit on main.", public=True)
+            if "pypi_environment" in self.record.pending:
+                environment = public.environment()
             if not self.tag_pushed(flow):
-                if "pypi_environment" in self.record.pending:
-                    environment = public.environment()
                 version_check = LeftStep(
                     "Check the new version is free on PyPI",
                     f"Open https://pypi.org/project/{spec_slug}/{self.new.version}/. It must show 404 Not Found. If it shows a release, stop.",

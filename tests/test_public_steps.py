@@ -117,14 +117,19 @@ def test_a_piped_run_is_refused_when_the_config_says_full(env, stub_and_bare):
 
 @pytest.mark.parametrize("extra", [[], ["--dry-run"]], ids=["resume", "resume-with-dry-run"])
 def test_a_piped_resume_of_a_full_run_is_refused(env, stub_and_bare, extra):
-    """A resumed update does its steps for real even with --dry-run, so that is refused too."""
+    """A resumed update does its steps for real, so the command line takes no --dry-run with it."""
     _, bare = stub_and_bare
     code, _, err, _ = update(["-x", "walled", "--full", "-y"], env, answers=[""])
     assert code == 0, err
     before = everything(env, bare)
     assert "runs/exampletool.update.json" in before["kovac home"]
     argv = ["update", "exampletool", "--resume", *extra]
-    assert through_a_pipe(argv, env, bare, "v0.0.2\n") == (130, MARKER_LINE, REFUSAL)
+    code, out, err = through_a_pipe(argv, env, bare, "v0.0.2\n")
+    if extra:
+        assert (code, out) == (2, "") and err.startswith("usage: kovac update ")
+        assert err.endswith("kovac update: error: argument -n/--dry-run: not allowed with argument --resume\n")
+    else:
+        assert (code, out, err) == (130, MARKER_LINE, REFUSAL)
     assert everything(env, bare) == before
     assert remote_ref(env, bare, "refs/tags/v0.0.2") is None
 

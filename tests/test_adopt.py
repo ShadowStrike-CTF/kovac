@@ -15,11 +15,17 @@ import pytest
 from fakes import MADE_UP_MARKER, FakeHttp
 from stubhelp import CHANGED, dev_repo, earlier_note, git_commit_all, git_stub, make_earlier
 from test_new import run
+from test_update import _titles
 
 from kovac.core.registry import Registry
 from kovac.core.stubfile import line_sha256
 
 WALLED = "ShadowStrike tool. Coming soon."
+PUBLIC_STEPS = ["github_repo", "pypi_environment", "push", "trusted_publisher", "tag"]
+BY_HAND = (
+    "  hint: If this is a working tool, leave its files alone; it does not belong in kovac. "
+    "If it is a stub edited by hand, check the lines shown here.\n"
+)
 
 
 class NoNetwork(FakeHttp):
@@ -60,7 +66,7 @@ def test_ad01_adopts_a_matching_stub_and_update_then_works(env):
     record = registry(env).get("exampletool")
     assert (record.adopted, record.template_version, record.version, record.public_text) == (True, None, "0.0.1", "walled")
     assert (record.tier, record.origin, record.owner, record.display_name) == (4, "c", "shadowstrike", "Example Tool")
-    assert record.local_path == str(folder.resolve()) and record.pending == ["github_repo", "push"]
+    assert record.local_path == str(folder.resolve()) and record.pending == PUBLIC_STEPS
     assert record.development == "not checked" and record.dev_repos == []
     assert [h.action for h in record.history] == ["adopt"]
     assert record.history[0].commit and len(record.history[0].commit) == 40
@@ -290,6 +296,90 @@ def test_ad11c_internal_display_name_is_refused_before_any_prompt(env):
     assert MADE_UP_MARKER.casefold() not in (out + err).casefold()
 
 
+# --- a working tool, and a long list ----------------------------------------------------
+
+WORKING = {"src/exampletool/core.py": "MADE_UP = 1\n", "src/exampletool/cli.py": "MADE_UP = 2\n"}
+
+
+def refused_as_working_tool(env, folder: Path, version: str) -> None:
+    before, config = tree_state(folder), registry(env).path
+    code, out, err, prompter = adopt([], env, answers=["4", "c", "1", True])
+    assert code == 15
+    assert err == (
+        f"kovac: error: exampletool is at {version}, and its files are not a stub's. "
+        "kovac handles only name-holding stubs.\n"
+        "  hint: A working tool is released by its tag, without kovac. Do not change its files to fit.\n"
+    )
+    assert out == "Internal-marker list: 1 string loaded.\n" and prompter.prompts == []
+    assert tree_state(folder) == before and not config.exists()
+
+
+@pytest.mark.parametrize("version", ["0.1.0", "1.2.0", "2026.1"])
+def test_a_working_tool_is_refused_with_its_own_message(env, version):
+    refused_as_working_tool(env, stub(env, version=version, extra=WORKING), version)
+
+
+def test_a_working_tool_with_no_title_line_gets_the_same_message(env):
+    refused_as_working_tool(env, stub(env, version="1.2.0", extra={**WORKING, "README.md": "made up\n"}), "1.2.0")
+
+
+def test_a_working_tool_with_one_test_file_gets_the_same_message(env):
+    refused_as_working_tool(env, stub(env, version="1.2.0", extra={"tests/test_made_up.py": "\n"}), "1.2.0")
+
+
+def test_a_refused_working_tool_leaves_the_registry_as_it_was(env):
+    git_stub(env, Path(env["KOVAC_WORKSPACE"]) / "othertool", slug="othertool", display="Other Tool")
+    assert run(["adopt", "othertool", *FLAGS], env, NoNetwork())[0] == 0
+    before = registry(env).path.read_bytes()
+    stub(env, version="1.2.0", extra=WORKING)
+    assert adopt(FLAGS, env)[0] == 15
+    assert registry(env).path.read_bytes() == before
+
+
+def test_a_python_file_git_does_not_track_does_not_make_a_working_tool(env):
+    folder = stub(env, version="1.0.0")
+    (folder / "scratch.py").write_text("MADE_UP = 1\n", encoding="utf-8")
+    code, _, err, _ = adopt(FLAGS, env)
+    assert code == 0 and "It is adopted and recorded" in err
+
+
+def test_a_stub_below_the_limit_with_another_python_file_is_adopted_as_before(env):
+    stub(env, version="0.0.9", extra=WORKING)
+    code, _, err, _ = adopt(FLAGS, env)
+    assert (code, err) == (0, "")
+
+
+@pytest.mark.parametrize(("added", "ending"), [(9, None), (10, "  … and 1 more."), (24, "  … and 15 more.")])
+def test_a_long_list_stops_at_ten_differences(env, added, ending):
+    folder = stub(env)
+    with (folder / ".gitignore").open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write("made-up-extra\n" * added)
+    code, _, err, _ = adopt(FLAGS, env)
+    assert code == 15 and BY_HAND in err
+    lines = err.split("\n")
+    assert f"{added + 1} line(s) differ from what kovac would write for these answers:" in lines
+    assert err.count("kovac would write: ") == 10
+    after = lines[lines.index(next(line for line in lines if line.startswith("Nothing was written."))) - 1]
+    assert after == ending if ending else after.startswith("  ") and "more." not in err
+
+
+def test_the_guide_of_an_adopted_stub_that_was_never_pushed_holds_every_public_step(env):
+    stub(env)
+    assert adopt(FLAGS, env)[0] == 0
+    listed = [line for line in run(["list", "exampletool"], env)[1].split("\n") if line.endswith(")")]
+    assert [line.rsplit("(", 1)[1][:-1] for line in listed] == PUBLIC_STEPS
+    code, _, err, _ = run(["update", "exampletool", "-b", "-y"], env, FakeHttp())
+    assert code == 0, err
+    assert registry(env).get("exampletool").pending == PUBLIC_STEPS
+    [guide] = Path(env["KOVAC_HANDOVER_DIR"]).glob("exampletool.update.*.md")
+    text = guide.read_text(encoding="utf-8")
+    assert _titles(text) == [
+        "Create the GitHub repository", 'Create the "pypi" environment', "Push the commits",
+        "Check the new version is free on PyPI", "Add the pending publisher on PyPI", "Push tag v0.0.2 to publish",
+        "Check the release from outside the repository",
+    ]
+
+
 # --- the marker count, on every writing command ----------------------------------------
 
 @pytest.mark.parametrize(
@@ -323,7 +413,7 @@ def test_hc_never_pushed_stub_shows_as_not_created_in_list(env):
     assert adopt(FLAGS, env)[0] == 0
     code, out, _, _ = run(["list"], env, NoNetwork())
     assert code == 0
-    assert "ShadowStrike-CTF/exampletool (not created yet)  2" in out
+    assert "ShadowStrike-CTF/exampletool (not created yet)  5" in out
 
 
 def test_hc_flags_given_no_intro_line(env):
@@ -351,6 +441,8 @@ def test_adopt_takes_older_lines_and_says_how_many(env, older):
     assert code == 0, err
     lines = out.split("\n")
     assert (out + err).count("earlier template") == 1
+    assert "Adopt exampletool: every stub file matches this template or an earlier one." in lines
+    assert "what kovac would write" not in out
     place = lines.index(earlier_note(len(older)))
     assert lines[place - 1].startswith("  Development : ")
     assert lines[place + 1] == "kovac — adopted Example Tool (exampletool). No file was changed."
@@ -423,11 +515,13 @@ def test_adopt_refuses_moved_lines_and_lists_them(env):
     folder = earlier_stub(env)
     name, now, then = CHANGED[0]
     path = folder / name
-    path.write_bytes(b"# made-up extra line\n" + path.read_bytes())
+    path.write_bytes(path.read_bytes().replace(then.encode(), b"# made-up extra line\n" + then.encode()))
     code, out, err, _ = adopt(FLAGS, env)
     assert code == 15
     assert f"  {name} line 18: kovac would write: {then}" in err
     assert f"found: {then}" in err
+    [count] = [int(line.split(" ")[0]) for line in err.split("\n") if "line(s) differ from what" in line]
+    assert err.count("kovac would write: ") == 10 and f"\n  … and {count - 10} more.\n" in err
     assert now not in err
     assert "earlier template" not in out + err
 

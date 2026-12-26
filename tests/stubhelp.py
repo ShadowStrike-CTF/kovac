@@ -45,8 +45,8 @@ def make_earlier(folder: Path, older: tuple[int, ...] = (0, 1, 2, 3, 4)) -> None
 def earlier_note(count: int) -> str:
     """What kovac says about that many older lines."""
     if count == 1:
-        return "1 line is from an earlier template. kovac leaves it as it is."
-    return f"{count} lines are from an earlier template. kovac leaves them as they are."
+        return "1 line is from an earlier template. kovac leaves it as it is; you do not need to change it."
+    return f"{count} lines are from an earlier template. kovac leaves them as they are; you do not need to change them."
 
 
 def git_commit_all(env: dict[str, str], folder: Path, message: str = "test: made-up stub") -> None:

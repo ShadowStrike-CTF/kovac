@@ -42,14 +42,17 @@ EXPECTED_KEYS = {
     "template_not_found": 10, "template_invalid": 10, "template_leftover": 10,
     "template_internal_marker": 10, "registry_corrupt": 11, "registry_newer": 11,
     "registry_write": 11, "stub_not_found": 12, "target_exists": 13,
-    "already_registered": 13, "journal_exists": 13, "no_journal": 13, "journal_corrupt": 13, "snapshot_exists": 13, "not_registered": 12, "record_not_registered": 12, "list_not_registered": 12, "adopt_no_folder": 12, "adopt_no_git": 12, "stubs_dir_unset": 2, "dirty_tree": 13,
-    "diverged": 13, "tag_conflict": 13, "config_parse": 14, "trailer_invalid": 14, "markers_missing": 14,
+    "already_registered": 13, "journal_exists": 13, "no_journal": 13, "journal_corrupt": 13, "snapshot_exists": 13, "not_registered": 12, "record_not_registered": 12, "list_not_registered": 12, "adopt_no_folder": 12, "adopt_working_tool": 15, "adopt_no_git": 12, "stubs_dir_unset": 2, "dirty_tree": 13,
+    "diverged": 13, "tag_conflict": 13, "config_parse": 14, "trailer_invalid": 14, "message_marker": 10, "markers_missing": 14,
     "layout_unrecognised": 15, "layout_disagree": 15, "handover_in_repo": 13,
     "aborted": 130, "done_no_terminal": 130, "public_no_terminal": 130, "internal": 1,
     # Messages the table leaves unwritten, worded for this build.
     "rules_invalid": 10, "template_drift": 10, "template_hash": 10,
     "template_unsafe_member": 10, "template_output": 10, "stub_state": 16,
     "rule_refused": 3,
+    "setup_write": 14,
+    "verify_network": 7, "verify_not_published": 12, "verify_no_tag": 16, "verify_no_tag_copy": 9,
+    "verify_differs": 16, "verify_other_publisher": 16,
 }
 
 

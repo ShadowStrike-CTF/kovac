@@ -100,6 +100,15 @@ class GitRunner:
             )
         return result
 
+    def run_bytes(self, args: Sequence[str], cwd: Path, *, stdin: bytes = b"") -> bytes | None:
+        """The raw output of a call, or None when it failed. Nothing is decoded or changed."""
+        if self.observer is not None:
+            self.observer("git " + " ".join(args))
+        completed = subprocess.run(
+            [self.executable, *args], cwd=str(cwd), env=self.env, input=stdin, capture_output=True, check=False
+        )
+        return completed.stdout if completed.returncode == 0 else None
+
     # --- preflight --------------------------------------------------------------------
 
     def version(self) -> tuple[int, int, int]:

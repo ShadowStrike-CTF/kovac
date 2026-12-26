@@ -21,6 +21,7 @@ from kovac.core import handover
 from kovac.core import template as tpl
 from kovac.core.git import GitRunner
 from kovac.core.http import TransportError
+from kovac.core.new import SUBJECT
 from kovac.core.registry import Registry
 
 PYPI = "https://pypi.org/pypi/{}/json"
@@ -805,13 +806,42 @@ def test_sdist_not_built_is_never_ticked(env):
     assert code == 0
     lines = out.split("\n")
     assert "  ✔ Sdist check" not in lines
-    assert "  ↷ Sdist check (not run: the build module is not installed)" in lines
+    assert "  ↷ Sdist check (not run: the build module is not installed. To install it: python -m pip install build)" in lines
     record = Registry.at_home(Path(env["KOVAC_HOME"])).get("exampletool")
     assert record.pending[0] == "sdist_check"
     text = guides(env)[0].read_text(encoding="utf-8")
     assert "| Sdist check |" not in text
     not_run = text.split("## Not run in this run\n", 1)[1].split("\n\n", 1)[0].split("\n")
-    assert "- Sdist check — not run: the build module is not installed" in not_run
+    assert "- Sdist check — not run: the build module is not installed. To install it: python -m pip install build" in not_run
+
+
+def test_the_tag_question_and_the_last_screen_name_the_page_and_its_fields(env, tmp_path):
+    bare = _full_env(env, tmp_path)
+    no_yes = [arg for arg in FLAGS if arg != "-y"]
+    code, out, err, prompter = run(no_yes + ["--full"], env, _full_http(bare), answers=[True, True, True, False])
+    assert code == 0, err
+    assert (
+        "Before tagging: the tag v0.0.1 will start the PyPI publish workflow.\n"
+        "It only succeeds if PyPI trusts this repository:\n"
+        "  https://pypi.org/manage/account/publishing/ → add a pending publisher for GitHub\n"
+        "  PyPI Project Name: exampletool · Owner: Example-Org · Repository name: exampletool · "
+        "Workflow name: publish.yml · Environment name: pypi\n"
+        "Is the trusted publisher configured? [y/N]: "
+    ) in prompter.prompts
+    assert (
+        "\n  Trusted publisher: check it at https://pypi.org/manage/account/publishing/\n"
+        "            Owner Example-Org · Repository name exampletool · Workflow name publish.yml · Environment name pypi\n"
+    ) in out
+
+
+def test_internal_text_in_the_commit_message_has_its_own_error(env):
+    """The made-up string is in the subject of the commit and in no file of the stub."""
+    subject = SUBJECT.format(display="Example Tool")
+    (Path(env["KOVAC_HOME"]) / "internal_markers.txt").write_text(f"{subject}\n", encoding="utf-8")
+    code, out, err, _ = run(FLAGS, env, answers=[True])
+    assert code == 10
+    assert "kovac: error: The commit message would contain internal-only text.\n" in err
+    assert "trailer model" not in err and subject not in out + err
 
 
 def test_sdist_built_is_ticked(env):

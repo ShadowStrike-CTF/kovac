@@ -33,6 +33,7 @@ class Call:
     headers: dict[str, str]
     follow_redirects: bool
     body: bytes | None = None
+    max_bytes: int | None = None
 
     def json(self) -> Any:
         return None if self.body is None else json.loads(self.body.decode("utf-8"))
@@ -52,14 +53,16 @@ class FakeHttp:
         self.routes[(method, url)] = list(answers)
         return self
 
-    def request(self, method, url, headers, body=None, *, follow_redirects=True, timeout=10.0):
-        self.calls.append(Call(method, url, dict(headers), follow_redirects, body))
+    def request(self, method, url, headers, body=None, *, follow_redirects=True, timeout=10.0, max_bytes=None):
+        self.calls.append(Call(method, url, dict(headers), follow_redirects, body, max_bytes))
         answers = self.routes.get((method, url))
         if not answers:
             raise TransportError(f"no fake route for {method} {url}")
         answer = answers.pop(0) if len(answers) > 1 else answers[0]
         if isinstance(answer, BaseException):
             raise answer
+        if max_bytes is not None:  # as the real client: no more than this is read
+            return HttpResponse(answer.status, answer.headers, answer.body[:max_bytes])
         return answer
 
 

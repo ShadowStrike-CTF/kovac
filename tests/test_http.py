@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import http.client
 import io
 import socket
 import ssl
@@ -77,6 +78,8 @@ def test_http_error_status_is_a_response_not_an_exception():
         (TimeoutError(), "timed out"),
         (ssl.SSLError("certificate verify failed"), "certificate verify failed"),
         (ConnectionResetError(104, "Connection reset by peer"), "Connection reset by peer"),
+        (http.client.IncompleteRead(b"abc", 5), "IncompleteRead"),
+        (http.client.RemoteDisconnected("closed"), "closed"),
     ],
 )
 def test_transport_failures_raise_transport_error(exc, reason):
@@ -84,6 +87,14 @@ def test_transport_failures_raise_transport_error(exc, reason):
     with pytest.raises(TransportError) as info:
         client.request("GET", "https://example.invalid/x", {})
     assert reason in info.value.reason
+
+
+def test_no_more_than_max_bytes_is_read():
+    client, _ = _client(_Resp(200, b"0123456789", {}))
+    assert client.request("GET", "https://example.invalid/x", {}, max_bytes=4).body == b"0123"
+    error = urllib.error.HTTPError("https://example.invalid/x", 500, "Error", Message(), io.BytesIO(b"0123456789"))
+    client, _ = _client(error)
+    assert client.request("GET", "https://example.invalid/x", {}, max_bytes=4).body == b"0123"
 
 
 def test_no_follow_uses_the_non_redirecting_opener():

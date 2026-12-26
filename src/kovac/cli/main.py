@@ -48,7 +48,9 @@ from kovac.core.record_text import RecordOptions, run_record_text
 from kovac.core.registry import Registry, record_to_dict
 from kovac.core.rules import load_rules
 from kovac.core.running import running_lines
+from kovac.core.setup import run_setup
 from kovac.core.update import UpdateDeps, UpdateOptions, UpdateRun
+from kovac.core.verify import run_verify
 from kovac.core.workflow import Context, iso_utc, utc_now
 
 USER_AGENT = f"kovac/{__version__}"
@@ -151,8 +153,10 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     update.add_argument("-y", "--yes", action="store_true", help="Answer yes to confirmations (never to the tag push).")
     update.add_argument("--no-input", action="store_true", help="Never ask; with no change flag the run stops.")
     update.add_argument("--no-tag", action="store_true", help="Commit the change but make no tag.")
-    update.add_argument("--resume", action="store_true", help="Continue the unfinished update for SLUG.")
-    update.add_argument("-n", "--dry-run", action="store_true", help="Show the change; write nothing.")
+    # A resumed update does its steps for real, so it is never a practice run.
+    real_or_not = update.add_mutually_exclusive_group()
+    real_or_not.add_argument("--resume", action="store_true", help="Continue the unfinished update for SLUG.")
+    real_or_not.add_argument("-n", "--dry-run", action="store_true", help="Show the change; write nothing.")
     update_mode = update.add_mutually_exclusive_group()
     update_mode.add_argument("--prepare-only", action="store_true", help="Change, check and commit locally only (the default).")
     update_mode.add_argument("--full", action="store_true", help="Also push the commit, and the tag once you type it.")
@@ -172,8 +176,9 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     done = commands.add_parser("done", help=done_help, description=done_help)
     _add_global_options(done, top_level=False)
     done.add_argument("slug", metavar="SLUG", help="The stub whose step you did.")
-    done.add_argument("step", metavar="STEP",
-                      help='The step\'s short name, shown in brackets by "kovac list SLUG".')
+    done.add_argument("steps", metavar="STEP", nargs="+",
+                      help='The step\'s short name, shown in brackets by "kovac list SLUG". '
+                           "Give several to be asked about each.")
     # Accepted, as on the other commands, but it never answers this question, so the help leaves it out.
     done.add_argument("-y", "--yes", action="store_true", help=argparse.SUPPRESS)
 
@@ -202,10 +207,20 @@ def build_parser(out: TextIO | None = None, err: TextIO | None = None) -> argpar
     take_in.add_argument("--no-input", action="store_true", help="Never ask; a missing answer stops the run.")
     take_in.add_argument("-n", "--dry-run", action="store_true", help="Check and show the entry; write nothing.")
 
+    setup_help = "Show what kovac needs on this computer, and add what is missing after asking."
+    ready = commands.add_parser("setup", help=setup_help, description=setup_help)
+    _add_global_options(ready, top_level=False)
+
+    verify_help = "Compare a published stub with its tagged commit, and clear the steps this proves."
+    proof = commands.add_parser("verify", help=verify_help, description=verify_help)
+    _add_global_options(proof, top_level=False)
+    proof.add_argument("slug", metavar="SLUG", help="The published stub to check.")
+
     parser.set_defaults(
         _commands={
             "version": version, "list": listing, "check": check, "new": new, "update": update,
             "record-text": record, "done": done, "inventory": stock, "adopt": take_in,
+            "setup": ready, "verify": proof,
         }
     )
     return parser
@@ -514,8 +529,8 @@ def _cmd_done(args, term: Terminal, env, extras: dict) -> int:
         at_terminal = prompter.at_terminal()
     clock = extras.get("clock") or utc_now
     # --yes is not passed on: only the person's own answer counts.
-    term.line(run_done(args.slug, args.step, Registry.at_home(config.home), prompter,
-                       at_terminal=at_terminal, now=iso_utc(clock())))
+    run_done(args.slug, args.steps, Registry.at_home(config.home), prompter, term.line,
+             at_terminal=at_terminal, now=iso_utc(clock()))
     return ExitCode.OK
 
 
@@ -626,6 +641,34 @@ def _cmd_adopt(args, term: Terminal, env, parser, extras: dict) -> int:
     return outcome.exit_code
 
 
+def _cmd_setup(args, term: Terminal, env, extras: dict) -> int:  # noqa: ARG001
+    config = load_config(env)
+    for message in config.warnings:
+        term.warning(message)
+    prompter = extras.get("prompter") or TerminalPrompter(term.out, extras.get("stdin"))
+    observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
+    return run_setup(config, prompter, term.line, observer)
+
+
+def _cmd_verify(args, term: Terminal, env, http: HttpClient, extras: dict) -> int:
+    config = load_config(env)
+    for message in config.warnings:
+        term.warning(message)
+    rules = load_rules(config.get_path("rules_file"))
+    for message in rules.warnings:
+        term.warning(message)
+    observer = (lambda text: term.note(f"  {text}")) if args.verbose else None
+    git = inv.read_only_git(env, observer)
+    git.check_version()
+    clock = extras.get("clock") or utc_now
+    for text in run_verify(
+        args.slug, Registry.at_home(config.home), git, http, USER_AGENT,
+        forbidden=rules.sdist_forbidden, now=iso_utc(clock()), remote_url=extras.get("remote_url"),
+    ):
+        term.line(text)
+    return ExitCode.OK
+
+
 # --- entry point ---------------------------------------------------------------------
 
 def _screen_width(out: TextIO, extras: dict) -> int | None:
@@ -693,6 +736,10 @@ def main(
             return _cmd_inventory(args, term, env, extras)
         if args.command == "adopt":
             return _cmd_adopt(args, term, env, args._commands["adopt"], extras)
+        if args.command == "setup":
+            return _cmd_setup(args, term, env, extras)
+        if args.command == "verify":
+            return _cmd_verify(args, term, env, http, extras)
         return _cmd_check(args, term, env, http)
     except SystemExit as exc:
         return int(exc.code or 0)

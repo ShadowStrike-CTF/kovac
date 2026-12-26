@@ -275,3 +275,26 @@ def test_bad_confirmed_by_hand_is_corrupt(registry, value):
     with pytest.raises(RegistryError) as info:
         registry.all()
     assert 'confirmed_by_hand of "demo-tool" is not a list' in info.value.message
+
+
+def test_checked_by_kovac_round_trips_and_an_older_file_loads_unchanged(registry):
+    registry.upsert(_record("other-tool"))
+    checked = [{"step": "push", "on": "2026-12-03T01:07:03Z"}]
+    registry.upsert(_record(checked_by_kovac=checked))
+    data = json.loads(registry.path.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 3
+    assert data["tools"][0]["checked_by_kovac"] == checked
+    assert "checked_by_kovac" not in data["tools"][1]  # as a file written before the field existed
+    assert registry.get("demo-tool").checked_by_kovac == checked
+    assert registry.get("other-tool").checked_by_kovac is None
+
+
+@pytest.mark.parametrize("value", ["not a list", {"step": "push"}, ["push"], [{"step": "push"}], [{"step": 1, "on": "x"}]])
+def test_bad_checked_by_kovac_is_corrupt(registry, value):
+    entry = reg.record_to_dict(_record())
+    entry["checked_by_kovac"] = value
+    registry.path.parent.mkdir(parents=True)
+    registry.path.write_text(json.dumps({"schema_version": 3, "tools": [entry]}), encoding="utf-8")
+    with pytest.raises(RegistryError) as info:
+        registry.all()
+    assert 'checked_by_kovac of "demo-tool" is not a list' in info.value.message

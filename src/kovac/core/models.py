@@ -104,7 +104,8 @@ class StubRecord:
     ``adopted``, ``development`` and ``dev_repos`` are optional (schema 3): they are
     set only on a stub taken in with ``kovac adopt`` and left out of the file otherwise.
     ``confirmed_by_hand`` is optional too: the steps a person confirmed with ``kovac done``,
-    each as ``{"step", "on"}``. kovac did not check them.
+    each as ``{"step", "on"}``. kovac did not check them. ``checked_by_kovac`` has the same
+    shape: the steps ``kovac verify`` proved against PyPI and the tagged commit.
     """
 
     slug: str
@@ -132,3 +133,4 @@ class StubRecord:
     development: str | None = None
     dev_repos: list[str] | None = None
     confirmed_by_hand: list[dict[str, str]] | None = None
+    checked_by_kovac: list[dict[str, str]] | None = None

@@ -214,7 +214,8 @@ MESSAGES: dict[str, MessageSpec] = {
     "not_registered": MessageSpec(
         ExitCode.STUB_NOT_FOUND,
         "\"{slug}\" is not in kovac's registry.",
-        'A stub made before kovac must be adopted first: run "kovac adopt {slug}".',
+        'A stub made before kovac must be adopted first: run "kovac adopt {slug}". '
+        "kovac changes only name-holding stubs, never a working tool.",
     ),
     "list_not_registered": MessageSpec(
         ExitCode.STUB_NOT_FOUND,
@@ -230,6 +231,14 @@ MESSAGES: dict[str, MessageSpec] = {
         ExitCode.STUB_NOT_FOUND,
         "No stub folder at {path}.",
         "Pass --path to the stub's folder, or add a line like stubs_dir = '<folder>' to {config_path}.",
+    ),
+    "message_marker": MessageSpec(
+        ExitCode.TEMPLATE, "The commit message would contain internal-only text."
+    ),
+    "adopt_working_tool": MessageSpec(
+        ExitCode.STUB_LAYOUT,
+        "{slug} is at {version}, and its files are not a stub's. kovac handles only name-holding stubs.",
+        "A working tool is released by its tag, without kovac. Do not change its files to fit.",
     ),
     "adopt_no_git": MessageSpec(
         ExitCode.STUB_NOT_FOUND,
@@ -281,7 +290,7 @@ MESSAGES: dict[str, MessageSpec] = {
     "snapshot_exists": MessageSpec(
         ExitCode.LOCAL_CONFLICT,
         "The snapshot folder {path} already exists.",
-        "Re-run in a moment; kovac never writes into an earlier snapshot.",
+        "Wait a second, then re-run with --resume; kovac never writes into an earlier snapshot.",
     ),
     "config_parse": MessageSpec(
         ExitCode.CONFIG, "Config file {path} is not valid TOML: {reason}."
@@ -299,10 +308,36 @@ MESSAGES: dict[str, MessageSpec] = {
         "comment), then re-run. kovac cannot tell you the strings; get them from whoever keeps "
         "your brand rules.",
     ),
+    "setup_write": MessageSpec(ExitCode.CONFIG, "Could not write {path}: {reason}."),
+    "verify_not_published": MessageSpec(
+        ExitCode.STUB_NOT_FOUND,
+        "{slug} {version} is not on PyPI, so there is nothing to compare yet.",
+        "A new release can take a few minutes to show.",
+    ),
+    "verify_network": MessageSpec(
+        ExitCode.NETWORK,
+        "Could not read the release from PyPI: {reason}.",
+        "Check your connection, then re-run.",
+    ),
+    "verify_no_tag": MessageSpec(
+        ExitCode.STUB_STATE, "github.com/{repo} has no tag {tag}. Nothing was cleared."
+    ),
+    "verify_no_tag_copy": MessageSpec(ExitCode.GIT, "git could not read the tagged commit."),
+    "verify_differs": MessageSpec(
+        ExitCode.STUB_STATE,
+        "{slug} {version} on PyPI is not what the tagged commit holds.",
+        "Stop, and show these lines to whoever keeps your brand rules.",
+    ),
+    "verify_other_publisher": MessageSpec(
+        ExitCode.STUB_STATE,
+        "{slug} {version} was published by {publisher}, not by publish.yml in {repo}, "
+        "environment pypi. Nothing was cleared.",
+    ),
     "layout_unrecognised": MessageSpec(
         ExitCode.STUB_LAYOUT,
         "Cannot find {field} in {file} (expected exactly one line like: {pattern_example}).",
-        "The stub has been edited by hand; update it manually or restore the standard layout.",
+        "If this is a working tool, leave its files alone; it does not belong in kovac. "
+        "If it is a stub edited by hand, check the lines shown here.",
     ),
     "layout_disagree": MessageSpec(
         ExitCode.STUB_LAYOUT,
