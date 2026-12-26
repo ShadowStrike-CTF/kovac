@@ -29,6 +29,7 @@ from test_update import LATER, make_stub, registry, update, with_origin
 from kovac.cli.main import main
 from kovac.core.git import GitRunner
 from kovac.core.http import HttpResponse, TransportError
+from kovac.core.template import EARLIER_LINES, TemplateSource
 
 REPO = "ShadowStrike-CTF/exampletool"
 RELEASE = "https://pypi.org/pypi/exampletool/0.0.1/json"
@@ -83,6 +84,18 @@ GitHub: https://github.com/ShadowStrike-CTF/exampletool
 © 2026 Strategos Pty Ltd. All rights reserved.
 Aut Viam Inveniam Aut Faciam
 """.encode()
+#: Its header lines, one by one.
+HEADER = REAL_BUILD.partition(b"\n\n")[0].decode().split("\n")
+#: What each hatchling a stub may be built with writes differently: its metadata version, and
+#: whether it names the licence file. Seen in real builds; an earlier template names no version.
+BUILD_TOOLS = {
+    "1.33.0, the version the template names": ("2.5", True),
+    "1.27.0 to 1.31.0": ("2.4", True),
+    "1.26.3": ("2.3", False),
+    "1.22.2 to 1.25.0": ("2.3", True),
+    "1.9.0 to 1.21.1": ("2.1", True),
+    "1.5.0 to 1.8.1": ("2.1", False),
+}
 #: The build's metadata: the member's name in each archive, and the line a difference gives.
 METADATA = {
     "sdist": (f"{TOP}/PKG-INFO", f"  {SDIST}: PKG-INFO differs from the tagged commit\n"),
@@ -184,10 +197,17 @@ def metadata(files: dict[str, bytes]) -> bytes:
     """The metadata a real build of ``files`` writes, the same in the wheel and the sdist."""
     project = tomllib.loads(files["pyproject.toml"].decode("utf-8"))["project"]
     licence = project["license"]
+    authors = project.get("authors", [])
+    named = ", ".join(item["name"] for item in authors if "email" not in item)
+    reached = ", ".join(f"{item['name']} <{item['email']}>" for item in authors if "email" in item)
     head = [
         "Metadata-Version: 2.5", f"Name: {project['name']}", f"Version: {project['version']}",
         f"Summary: {project['description']}",
+        *(f"Project-URL: {label}, {url}" for label, url in project.get("urls", {}).items()),
+        *([f"Author: {named}"] if named else []), *([f"Author-email: {reached}"] if reached else []),
         f"License: {licence['text']}" if isinstance(licence, dict) else f"License-Expression: {licence}",
+        *(f"License-File: {name}" for name in ("LICENSE", "NOTICE") if name in files),
+        *(f"Classifier: {item}" for item in sorted(project.get("classifiers", []))),
         f"Requires-Python: {project['requires-python']}",
         *(f"Requires-Dist: {item}" for item in project.get("dependencies", [])),
         "Description-Content-Type: text/markdown", "", "",
@@ -212,6 +232,7 @@ def released(env, tmp_path: Path, extra: dict[str, bytes] | None = None, *, on_m
         git.run(["checkout", "-q", "-b", "side"], stub)
         extra = {"note.txt": b"made up\n"}
     for name, data in (extra or {}).items():
+        (stub / name).parent.mkdir(exist_ok=True)
         (stub / name).write_bytes(data)
     if extra:
         git.add_paths(stub, extra)
@@ -475,10 +496,26 @@ def test_every_difference_is_listed(release):
 # --- the build's own metadata ---
 
 
-def test_what_a_real_build_writes_matches(release):
+def written_by(version: str, licence_named: bool) -> bytes:
+    """The metadata of a real build by another version of the build tool."""
+    data = REAL_BUILD.replace(b"Metadata-Version: 2.5\n", f"Metadata-Version: {version}\n".encode())
+    return data if licence_named else data.replace(b"License-File: LICENSE\n", b"")
+
+
+@pytest.mark.parametrize(("version", "licence_named"), BUILD_TOOLS.values(), ids=BUILD_TOOLS)
+def test_what_a_real_build_writes_matches(release, version, licence_named):
     for kind, (member, _) in METADATA.items():
-        release.replace(kind, member, REAL_BUILD)
+        release.replace(kind, member, written_by(version, licence_named))
     matched(release)
+
+
+def test_these_are_all_the_build_tools_a_stub_may_name():
+    """Another one here needs its real build looked at first, and ``BUILD_TOOLS`` brought up to date."""
+    template = TemplateSource.bundled().members["pyproject.toml"].decode("utf-8")
+    now = [line for line in template.split("\n") if line.startswith(("requires = ", "build-backend = "))]
+    then = [then for lines in EARLIER_LINES.values() for name, _, then in lines if name == "pyproject.toml"]
+    assert now == ['requires = ["hatchling==1.33.0"]', 'build-backend = "hatchling.build"']
+    assert then == ['requires = ["hatchling"]']
 
 
 def edited(release: Release, kind: str, old: bytes, new: bytes) -> str:
@@ -498,18 +535,33 @@ def edited(release: Release, kind: str, old: bytes, new: bytes) -> str:
     (b"License: Proprietary\n", b"License: Free for all\n"),
     (b"License: Proprietary\n", b"License-Expression: Proprietary\n"),
     (b"Requires-Python: >=3.11\n", b"Requires-Python: >=2.7\n"),
-], ids=["name", "version", "summary", "licence", "licence field", "python"])
+    (b"Project-URL: Source, https://github.com/ShadowStrike-CTF/", b"Project-URL: Source, https://example.com/"),
+    (b"Project-URL: Source,", b"Project-URL: Homepage,"),
+    (b"Author-email: Strategos <r@", b"Author-email: Somebody Else <r@"),
+    (b"<r@strategos.au>", b"<r@example.com>"),
+    (b"Author-email: ", b"Author: "),
+    (b":: 1 - Planning", b":: 5 - Production/Stable"),
+    (b"Content-Type: text/markdown", b"Content-Type: text/plain"),
+    (b"Content-Type: text/markdown", b"Content-Type: text/markdown; charset=UTF-8"),
+    (b"License-File: LICENSE", b"License-File: LICENSE.txt"),
+    (b"Metadata-Version: 2.5", b"Metadata-Version: 2.5 made up"),
+    (b"Metadata-Version: 2.5", b"Metadata-Version: 2." + b"5" * 5000),
+    (b"Name: exampletool\n", b"name: exampletool\n"),
+    (b"Name: exampletool\n", b"Name: exampletool \n"),
+    (b"Name: exampletool\n", b"Name: exampletool\r\n"),
+], ids=["name", "version", "summary", "licence", "licence field", "python", "link", "link name", "author",
+        "author email", "author field", "classifier", "text type", "text type detail", "licence file",
+        "words after the metadata version", "endless metadata version", "small letters", "space at the end",
+        "windows line end"])
 def test_a_changed_field_is_refused(release, kind, old, new):
     assert edited(release, kind, old, new) == DIFFERS + METADATA[kind][1] + NOTHING
 
 
 @pytest.mark.parametrize("kind", ["sdist", "wheel"])
-@pytest.mark.parametrize("line", [
-    b"Name: exampletool\n", b"Version: 0.0.1\n", "Summary: Reserved name — Example Tool. by Strategos.\n".encode(),
-    b"License: Proprietary\n", b"Requires-Python: >=3.11\n",
-], ids=["name", "version", "summary", "licence", "python"])
+@pytest.mark.parametrize("line", HEADER)
 @pytest.mark.parametrize("times", [0, 2], ids=["left out", "given twice"])
 def test_a_field_must_be_there_once(release, kind, line, times):
+    line = f"{line}\n".encode()
     assert edited(release, kind, line, line * times) == DIFFERS + METADATA[kind][1] + NOTHING
 
 
@@ -522,10 +574,44 @@ def test_a_field_must_be_there_once(release, kind, line, times):
     b"License-Expression: Proprietary\n",
     b"Description: made up\n",
     b"a line with no field name\n",
-], ids=["dependency", "small letters", "after a carriage return", "extra", "second licence", "second text", "no name"])
+    b"Project-URL: Other, https://example.com\n",
+    b"Author: Somebody Else\n",
+    b"Author-email: Somebody Else <r@example.com>\n",
+    b"Classifier: Framework :: IPython\n",
+    b"License-File: NOTICE\n",
+    b"Description-Content-Type: text/plain\n",
+    b"Metadata-Version: 2.1\n",
+], ids=["dependency", "small letters", "after a carriage return", "extra", "second licence", "second text", "no name",
+        "link", "author", "author email", "classifier", "licence file", "text type", "metadata version"])
 def test_an_added_field_is_refused(release, kind, added):
     line = b"Description-Content-Type:"
     assert edited(release, kind, line, added + line) == DIFFERS + METADATA[kind][1] + NOTHING
+
+
+@pytest.mark.parametrize("kind", ["sdist", "wheel"])
+@pytest.mark.parametrize("line", [
+    "Maintainer: Somebody Else", "Maintainer-email: r@example.com", "Keywords: made,up",
+    "Home-page: https://example.com", "Download-URL: https://example.com", "Requires-External: made up", "Platform: made up",
+    "Supported-Platform: made up", "Dynamic: Version", "Requires: othertool", "Provides: othertool",
+    "Obsoletes: othertool", "Provides-Dist: othertool", "Obsoletes-Dist: othertool", "Import-Name: othertool",
+    "Import-Namespace: othertool", "X-Made-Up: made up", "Made-Up:", " ", "        more of the line above",
+    "From somebody: made up",
+])
+@pytest.mark.parametrize("first", [True, False], ids=["first line", "last line"])
+def test_a_header_line_the_commit_does_not_account_for_is_refused(release, kind, line, first):
+    if first:
+        old, new = b"Metadata-Version: 2.5\n", f"{line}\nMetadata-Version: 2.5\n".encode()
+    else:
+        old, new = b"text/markdown\n", f"text/markdown\n{line}\n".encode()
+    assert edited(release, kind, old, new) == DIFFERS + METADATA[kind][1] + NOTHING
+
+
+@pytest.mark.parametrize("kind", ["sdist", "wheel"])
+@pytest.mark.parametrize("version", ["2.1", "2.3"])
+def test_metadata_from_before_the_licence_file_field_may_still_not_name_another(release, kind, version):
+    line = b"License: Proprietary\n"
+    release.replace(kind, METADATA[kind][0], written_by(version, False).replace(line, line + b"License-File: NOTICE\n"))
+    assert refused(release, 16) == DIFFERS + METADATA[kind][1] + NOTHING
 
 
 @pytest.mark.parametrize("kind", ["sdist", "wheel"])
@@ -565,9 +651,23 @@ def test_a_link_in_the_place_of_the_metadata_is_refused(release):
 @pytest.mark.parametrize(("old", "new"), [
     ('{text = "Proprietary"}', '"LicenseRef-Proprietary"'),
     ('version = "0.0.1"', 'version = "0.0.1"\ndependencies = ["othertool"]'),
-], ids=["licence expression", "dependency"])
+    ('version = "0.0.1"', 'version = "0.0.1"\nauthors = [{name = "Example Person"}, {name = "Other Person"}]'),
+    ('version = "0.0.1"', 'version = "0.0.1"\nauthors = [{name = "Example Person", email = "a@example.com"}, '
+                          '{name = "Other Person"}]'),
+    ('requires-python = ">=3.11"\n', 'requires-python = ">=3.11"\n[project.urls]\nOne = "https://example.com/1"\n'
+                                     'Two = "https://example.com/2"\n'),
+], ids=["licence expression", "dependency", "two authors", "authors with and without email", "two links"])
 def test_what_the_commit_itself_says_still_matches(env, tmp_path, old, new):
     matched(released(env, tmp_path, {"pyproject.toml": PYPROJECT.replace(old, new).encode()}))
+
+
+def test_a_second_licence_file_in_the_commit_still_matches(env, tmp_path):
+    matched(released(env, tmp_path, {"NOTICE": b"made up\n"}))
+
+
+def test_a_folder_with_the_name_of_a_licence_file_still_matches(env, tmp_path):
+    """The build tool takes licence files from the top folder only."""
+    matched(released(env, tmp_path, {"NOTICE.d/one.txt": b"made up\n"}))
 
 
 def test_a_readme_with_windows_line_ends_still_matches(env, tmp_path):

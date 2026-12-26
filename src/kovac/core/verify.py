@@ -9,10 +9,11 @@ git stores at the tag. The person's own folder is never read. The steps this pro
 leave the pending list and go to ``checked_by_kovac``, never to ``confirmed_by_hand``.
 
 The build writes some files itself, so they are in no commit. ``METADATA`` in the wheel
-and ``PKG-INFO`` in the sdist must be there once each, and must say what the tagged
-``pyproject.toml`` and ``README.md`` say: the name, version, summary, licence, Python
-versions and dependencies, no extras, and the public text. Their other fields are not
-compared, and nor are the wheel's ``WHEEL`` and ``RECORD``.
+and ``PKG-INFO`` in the sdist must be there once each. Every line of their header must be
+one that the tagged files call for, and every line the tagged files call for must be there,
+as often as they call for it; the text after the header must be the tagged ``README.md``.
+Only ``Metadata-Version`` is the build tool's own. The wheel's ``WHEEL`` and ``RECORD`` are
+not compared.
 
 Who published the files is read from PyPI's own record. kovac does not check the
 signature in that record.
@@ -21,9 +22,11 @@ signature in that record.
 from __future__ import annotations
 
 import datetime
-import email.parser
+import email.errors
+import fnmatch
 import hashlib
 import io
+import re
 import struct
 import tarfile
 import tempfile
@@ -33,6 +36,7 @@ import zipfile
 import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
+from email.headerregistry import Address
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +62,14 @@ WHEEL, SDIST = "bdist_wheel", "sdist"
 WHEEL_METADATA = ("METADATA", "WHEEL", "RECORD")
 SDIST_METADATA = "PKG-INFO"
 LICENSE, README, PROJECT = "LICENSE", "README.md", "pyproject.toml"
+
+#: The one header line that is not compared with the commit: the version of the metadata format,
+#: which the build tool picks for itself. It must be there once, and hold a version and no more.
+METADATA_VERSION = re.compile(r"Metadata-Version: ([0-9]{1,2})\.([0-9]{1,2})")
+#: The format that brought in ``License-File``. In an older one a build tool may leave it out.
+LICENCE_FILE_SINCE = (2, 4)
+#: The files the build tool takes as licence files, at the top of the stub.
+LICENCE_FILES = ("LICEN[CS]E*", "COPYING*", "NOTICE*", "AUTHORS*")
 
 #: The steps a full match proves.
 PROVED = frozenset({"pypi_name_check", "pypi_name_choice", "sdist_check", "github_repo", "push", "tag"})
@@ -322,44 +334,64 @@ def _in_wheel(name: str, top: str) -> tuple[str, str | None]:
     return name, f"/{name}"
 
 
-def _expected_fields(project: dict[str, Any]) -> dict[str, list[str]]:
-    """What the metadata must say, by field, from the ``[project]`` table of the commit."""
-    licence = project.get("license")
-    text = licence.get("text") if isinstance(licence, dict) else None
-    wanted = {
+def _expected_header(project: dict[str, Any], commit: dict[str, Content]) -> list[str]:
+    """The header lines a build of the commit writes, but for ``Metadata-Version``. Any order.
+
+    ``project`` is the ``[project]`` table. What a stub never has, such as a maintainer or
+    keywords, gives no line here, so a build that holds one is refused.
+    """
+    licence, authors = project.get("license"), project.get("authors", [])
+    single = {
         "Name": project["name"],
         "Version": project["version"],
         "Summary": project.get("description"),
-        "License": text,
+        "Author": ", ".join(person["name"] for person in authors if not person.get("email")) or None,
+        "Author-email": ", ".join(
+            str(Address(person.get("name", ""), addr_spec=person["email"])) for person in authors if person.get("email")
+        ) or None,
+        "License": licence.get("text") if isinstance(licence, dict) else None,
         "License-Expression": licence if isinstance(licence, str) else None,
         "Requires-Python": project.get("requires-python"),
+        "Description-Content-Type": "text/markdown" if project.get("readme") == README else None,
     }
-    return {
-        **{name: [] if value is None else [value] for name, value in wanted.items()},
-        "Requires-Dist": sorted(project.get("dependencies", [])),
-        "Provides-Extra": [],
-        "Description": [],  # an older place for the public text, which belongs after the header
+    several = {
+        "Project-URL": [f"{label}, {url}" for label, url in project.get("urls", {}).items()],
+        "License-File": [
+            name for name in commit if "/" not in name and any(fnmatch.fnmatchcase(name, one) for one in LICENCE_FILES)
+        ],
+        "Classifier": project.get("classifiers", []),
+        "Requires-Dist": project.get("dependencies", []),
     }
+    lines = [f"{name}: {value}" for name, value in single.items() if value is not None]
+    return lines + [f"{name}: {value}" for name, values in several.items() for value in values]
 
 
 def _says_what_the_commit_says(content: Content, commit: dict[str, Content]) -> bool:
-    """Whether the build's metadata holds the commit's own values and its README.
+    """Whether the build's metadata holds what the commit calls for, and nothing else.
 
-    It is read with the parser that pip uses, so nothing pip would see is overlooked.
+    Whole lines are compared, not fields that a parser finds, so no line can be overlooked.
     Anything that cannot be read, here or in the commit, is False.
     """
     project_file, readme = commit.get(PROJECT), commit.get(README)
     if content is None or project_file is None or readme is None:
         return False
     try:
-        wanted = _expected_fields(tomllib.loads(project_file.decode("utf-8"))["project"])
+        wanted = _expected_header(tomllib.loads(project_file.decode("utf-8"))["project"], commit)
         # The build reads the README as text, so Windows line ends become plain ones.
         text = io.StringIO(readme.decode("utf-8"), newline=None).read()
-        message = email.parser.HeaderParser().parsestr(content.decode("utf-8"))
-        fields = {name: sorted(message.get_all(name, [])) for name in wanted}
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+        header, _, body = content.decode("utf-8").partition("\n\n")
+    except (ValueError, LookupError, TypeError, AttributeError, RecursionError, email.errors.MessageError):
         return False
-    return not message.defects and fields == wanted and message.get_payload() == text
+    lines = header.split("\n")
+    versions = [match for match in map(METADATA_VERSION.fullmatch, lines) if match]
+    if len(versions) != 1:
+        return False
+    lines.remove(versions[0][0])
+    if tuple(map(int, versions[0].groups())) < LICENCE_FILE_SINCE and not any(
+        line.startswith("License-File:") for line in lines
+    ):
+        wanted = [line for line in wanted if not line.startswith("License-File:")]
+    return sorted(lines) == sorted(wanted) and body == text
 
 
 def differences(
